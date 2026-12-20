@@ -120,7 +120,13 @@ class Hub:
                 continue
             record: dict[str, Any] = {"outputs": list(p.outputs)}
             if "braille_display" in p.outputs and is_station:
-                await self.station.deliver(msg.id, msg.author_name, msg.text)
+                notes = []
+                tr = msg.translation or {}
+                if tr.get("mode") == "mock":
+                    notes.append("mock translation")
+                if (tr.get("assessment") or {}).get("uncertain") and not msg.edited:
+                    notes.append("translation may be incomplete")
+                await self.station.deliver(msg.id, msg.author_name, msg.text, "; ".join(notes))
                 hw = self.station.hardware()
                 record["braille"] = ({"kind": "virtual" if hw[0].status().extra.get("virtual") else "hardware",
                                       "label": hw[0].status().label} if hw

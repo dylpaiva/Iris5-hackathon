@@ -1,0 +1,66 @@
+# Architecture
+
+## Shape
+
+One BRIDGE server runs next to the braille display (it owns the hardware). Everyone else joins from a browser.
+
+```
+                 ┌───────────────────────── BRIDGE server (Python / FastAPI) ─────────────────────────┐
+ Signer browser  │                                                                                     │
+ ─ camera ───────┼─▶ POST /api/rooms/{room}/translations ─▶ media.normalise_video (ffmpeg)             │
+ ─ review/send ──┼─▶ POST /api/rooms/{room}/messages        └▶ signspeak.LiveSignSpeak / MockSignSpeak │──▶ api.sign-speak.com
+                 │         │                                    create → poll (backoff) → assess        │
+                 │         ▼                                                                           │
+                 │   conversation.Room ── Hub.deliver ──▶ per-recipient outputs                        │
+                 │         ▲                    │                                                       │
+ Braille browser │         │                    └──▶ braille.station.BrailleStation                    │
+ ─ Perkins keys ─┼─▶ POST /api/braille/input ──▶   (reading position, pages, compose buffer)          │
+ ─ SR reply box ─┼─▶ POST /api/braille/reply-text  │ liblouis translate / back-translate              │
+                 │                                 ├──▶ BrlapiAdapter ──▶ BRLTTY ──▶ display (USB/BT)   │
+ All browsers ◀──┼── WebSocket /ws/{room}: room,    ├──▶ NvdaAdapter ──▶ NVDA ──▶ display (Windows)      │
+                 │   message, job, braille events  └──▶ SimulatorAdapter (on-screen, labelled)          │
+                 └─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Modules
+
+| File | Responsibility |
+|---|---|
+| `bridge/config.py` | Env/.env settings. The Sign-Speak key never leaves this process. |
+| `bridge/signspeak.py` | Live client (base64 or file upload, Idempotency-Key, retry on 429/5xx with Retry-After, error code mapping), mock client with identical lifecycle, `poll_until_done` (backoff, timeout → remote cancel), `assess` (uncertainty). |
+| `bridge/media.py` | Sniff MP4/WebM, transcode to H.264 MP4 without audio, measure duration, delete temp files. |
+| `bridge/conversation.py` | Rooms, participants, **communication profiles** (input modality + output modalities), messages with provenance (`original_text`, `edited`, translation metadata, braille cells). |
+| `bridge/braille/translator.py` | liblouis wrapper (UEB G1/G2, EBAE, computer braille) + labelled fallback. |
+| `bridge/braille/station.py` | The braille reader's state machine: messages, 40-cell word-wrapped pages, compose buffer, unread indicator, fan-out to adapters. |
+| `bridge/braille/devices/*` | `BrailleAdapter` interface; BrlAPI, NVDA, simulator implementations. |
+| `bridge/main.py` | HTTP + WebSocket API, job orchestration, delivery routing. |
+| `static/` | Three screens: home/profile, signer, braille. No build step. |
+
+## Translation job lifecycle
+
+`transcoding → uploading → queued → in_progress → completed | failed | canceled | timeout`
+
+* The first four mirror Sign-Speak's own statuses (`queued`, `in_progress`, `completed`, `failed`, `canceled`); `transcoding`/`uploading` are BRIDGE-side.
+* Progress reaches the signer over WebSocket, with a 2.5 s HTTP poll as backup.
+* `BRIDGE_TRANSLATION_TIMEOUT` (default 120 s): on timeout BRIDGE cancels the remote job so it stops billing.
+* A completed job becomes a **draft**. Nothing is delivered until the signer presses Send. The machine text is stored as `original_text`; if the signer edits it the message is marked *Corrected by signer* and both versions are visible.
+* **Uncertainty**: low segment confidence (if the API returns one), empty output, or too few words for the length of the video. The review card and the delivered message both say so.
+
+## Communication profiles (the extensibility point)
+
+Every participant has one input modality and one or more outputs:
+
+| Inputs | Outputs |
+|---|---|
+| `asl_video` ✅ · `braille_keys` ✅ · `typed_text` ✅ · `speech` (planned) | `visual_text` ✅ · `braille_display` ✅ · `speech` ✅ (browser TTS) · `large_print` ✅ · `sign_avatar` (planned, Sign-Speak `/sign/generations`) |
+
+A message is stored once in English and rendered per recipient. Adding speech-to-text means one new input handler (Sign-Speak's `/audio/transcriptions` fits). Adding a signing avatar means one output renderer calling `/sign/generations`. Neither touches the braille or signer code.
+
+## Why async jobs (not Sign-Speak's real-time WebRTC) for the MVP
+
+Sign-Speak also offers `POST /realtime/calls` (WebRTC). The async API is the better MVP fit: a braille reader receives whole, reviewed messages anyway, review-before-send needs a complete translation, and it's simpler to make reliable for a demo. Real-time captions for the signer's own preview are a good next step.
+
+## Security notes
+
+* Secret key server-side only. If BRIDGE is ever deployed with a browser talking to Sign-Speak directly, use a publishable `s8k_pk_` key with a per-key quota (per Sign-Speak's auth docs).
+* Room codes are not authentication. This is a local/LAN prototype; put it behind real auth before exposing it to the internet.

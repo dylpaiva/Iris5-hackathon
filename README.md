@@ -1,0 +1,106 @@
+# BRIDGE
+
+**A Deaf signer and a DeafBlind braille reader, one conversation, neither changing how they communicate.**
+
+BRIDGE is a prototype for the Sign-Speak IRIS 5 Accessibility Hackathon.
+
+```
+ Deaf signer                          BRIDGE server                                DeafBlind reader
+ ───────────                          ─────────────                                ────────────────
+ signs to camera ──video──▶ ffmpeg ──▶ Sign-Speak IRIS 5 (async job, polled)
+                                         │ English text
+ reviews/corrects ◀── draft ─────────────┘
+ presses Send ─────────────▶ router ──▶ liblouis (UEB Grade 2) ──▶ BrlAPI ──▶ BRLTTY ──▶ refreshable display
+                                                                                             │ braille keys
+ reads English ◀────────────── router ◀── liblouis back-translation ◀── BrlAPI ◀──────────────┘
+```
+
+## What works today (verified in this repo)
+
+| Piece | Status | How it was verified |
+|---|---|---|
+| Camera capture (MediaRecorder, MP4 or WebM) | ✅ Working | Real Chrome with a fake camera device, `scripts/e2e_browser.py` |
+| Video normalisation (ffmpeg → H.264 MP4, audio stripped, temp files deleted) | ✅ Working | `tests/test_api.py` |
+| Sign-Speak IRIS 5 client: create job, poll, cancel, retries, error mapping | ✅ Built to the published docs, ⚠️ **not yet run against the live API** | Contract tests with mocked HTTP (`tests/test_signspeak.py`). The build machine couldn't reach `api.sign-speak.com` and had no key. |
+| Mock translation mode | ✅ Working, labelled **MOCK** everywhere it appears | Same job lifecycle as the real API |
+| Review and correct before sending; original kept; uncertainty warnings | ✅ Working | Browser e2e + API tests |
+| English ⇄ braille (liblouis 3.29, UEB Grade 1 and 2, EBAE, 8-dot computer braille) | ✅ Working | Round-trip tests: capitals, numbers, times, phone numbers, punctuation |
+| **Output to a braille display through BRLTTY/BrlAPI** | ✅ Working with BRLTTY's software display driver, ⚠️ **not yet tried on a physical display** | `tests/test_brlapi_integration.py` starts a real BRLTTY daemon and checks the cells it renders |
+| **Braille keys from the display back into BRIDGE** | ✅ Working through BRLTTY | Same test: keys pressed on the BRLTTY display arrive in BRIDGE's reply buffer |
+| NVDA (Windows) adapter | ⚠️ Written against NVDA's documented Controller Client API, **untested** | No Windows machine available |
+| Screen-reader path (NVDA/JAWS/VoiceOver read the page and type replies) | ✅ Built with live regions and a plain reply box | axe-core scan: 0 WCAG 2.1 AA violations, light and dark |
+| On-screen braille simulator + Perkins keyboard (F D S J K L) | ✅ Working, always labelled "Simulated" | Browser e2e |
+| Full two-way conversation | ✅ Working end to end in Chrome, through a real BRLTTY daemon | `scripts/e2e_browser.py` |
+
+## Why this stack
+
+* **Python 3.12 + FastAPI on the server.** The two pieces that matter most for real hardware, **liblouis** (braille translation) and **BrlAPI** (BRLTTY's client API that talks to 50+ display families over USB, Bluetooth and serial), both ship official Python bindings. Putting them in the server means one process owns the display, the translation and the Sign-Speak key.
+* **Plain HTML, CSS and ES modules in the browser, no build step.** Semantic HTML is the most reliable thing for screen readers, there's nothing to compile on the demo machine, and judges can read the source.
+* **WebSockets** push job progress, messages and the live braille display state to every screen.
+* **ffmpeg** turns whatever the browser records into a small MP4 that Sign-Speak's docs show working.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and [docs/HARDWARE.md](docs/HARDWARE.md) for the braille research and setup.
+
+## Run it
+
+Linux (Ubuntu/Debian/Raspberry Pi OS) is the recommended demo platform, because BRLTTY is native there.
+
+```bash
+# 1. System packages: braille stack + video tools
+sudo apt install brltty python3-brlapi python3-louis liblouis-data ffmpeg python3-venv
+
+# 2. Python env (--system-site-packages lets the venv see the apt-installed louis/brlapi bindings)
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r requirements.txt
+
+# 3. Configure
+cp .env.example .env          # add SIGN_SPEAK_API_KEY=s8k_sk_... for live mode; leave blank for mock mode
+
+# 4. Start
+.venv/bin/python -m bridge    # http://127.0.0.1:8000
+```
+
+Open two windows: one joins as **I sign (ASL)**, the other as **I read braille**, same room code.
+
+**No braille display handy?** Run BRLTTY's software display in another terminal and point BRIDGE at it:
+
+```bash
+python3 scripts/virtual_display.py              # shows the "display" live in this terminal
+BRLAPI_HOST=:7 .venv/bin/python -m bridge       # BRIDGE reports it as "BRLTTY virtual display"
+```
+
+**A camera on another device (phone, tablet)?** Browsers only allow cameras on HTTPS or localhost:
+
+```bash
+scripts/make_cert.sh                            # self-signed cert for this machine's LAN IP
+.venv/bin/python -m bridge --https --host 0.0.0.0
+```
+
+**Windows:** the app runs (mock mode, simulator, NVDA adapter), but liblouis needs extra setup there. The fastest path to a working demo on Windows is WSL2 plus `usbipd-win` to pass the display through, or a Raspberry Pi. Both are covered in [docs/HARDWARE.md](docs/HARDWARE.md).
+
+## Tests
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest                                  # 41 tests, includes a live BRLTTY daemon
+.venv/bin/python scripts/e2e_browser.py http://127.0.0.1:8000   # two Chrome windows, full conversation
+npm i --prefix /tmp/axe axe-core@4 && .venv/bin/python scripts/a11y_check.py http://127.0.0.1:8000 /tmp/axe/node_modules/axe-core/axe.min.js
+```
+
+## Privacy
+
+* Video lives in server memory only while it's being converted and uploaded, then it's dropped. Temporary files are deleted as soon as ffmpeg finishes.
+* Conversations are in memory only. **Clear conversation** wipes the room, and stopping the server wipes everything.
+* Transcripts can be downloaded only after someone turns on **Keep transcript**, which everyone in the room can see.
+* Sign-Speak keeps translation results for up to 30 days on its side (per its docs).
+* The Sign-Speak secret key stays on the server. The browser never sees it (`/api/config` only says whether one is set).
+
+## Not a replacement for interpreters
+
+Automated sign recognition can miss or misread signs. BRIDGE makes the signer review every message, flags uncertain translations, and says so on every screen: for medical, legal, emergency or other high-stakes conversations, use a qualified ASL interpreter or a DeafBlind interpreter / Support Service Provider.
+
+## Screenshots
+
+| Signer reviews the translation | Braille station mirroring BRLTTY | Reply arrives |
+|---|---|---|
+| ![](docs/screenshots/04-review.png) | ![](docs/screenshots/05-braille-received.png) | ![](docs/screenshots/07-signer-got-reply.png) |

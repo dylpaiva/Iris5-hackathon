@@ -125,7 +125,7 @@ main { padding: 1.25rem; max-width: 1360px; margin: 0 auto; }
 .btn-secondary { background: transparent; color: var(--ink); border-color: var(--line); }
 .btn-secondary:hover:not([disabled]) { border-color: var(--ink-2); }
 .btn-danger { background: transparent; color: var(--bad); border-color: currentColor; }
-.btn-record { background: var(--bad); color: #fff; font-size: 1.05rem; padding: .8rem 1.5rem; }
+.btn-record { background: #b42318; color: #fff; font-size: 1.05rem; padding: .8rem 1.5rem; }
 .btn-record[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .btn-icon { padding: .5rem; min-width: 44px; justify-content: center; border-radius: 12px; }
 .kbd { font-family: var(--mono); font-size: .8rem; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 0 .35rem; background: var(--surface-2); color: var(--ink); }

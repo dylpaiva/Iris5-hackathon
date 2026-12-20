@@ -34,6 +34,7 @@ class IncomingItem:
     message_id: str
     author: str
     text: str
+    note: str = ""          # e.g. "translation may be incomplete", shown in braille after the text
     cells: str = ""
     received_at: float = field(default_factory=time.time)
 
@@ -105,11 +106,11 @@ class BrailleStation:
             it.cells = self.translator.to_braille(self._line(it), table)
 
     def _line(self, it: IncomingItem) -> str:
-        return f"{it.author}: {it.text}"
+        return f"{it.author}: {it.text}" + (f" ({it.note})" if it.note else "")
 
-    async def deliver(self, message_id: str, author: str, text: str) -> IncomingItem:
+    async def deliver(self, message_id: str, author: str, text: str, note: str = "") -> IncomingItem:
         async with self._lock:
-            it = IncomingItem(message_id, author, text)
+            it = IncomingItem(message_id, author, text, note)
             it.cells = self.translator.to_braille(self._line(it), self.table)
             self.items.append(it)
             if self.mode == "read":
@@ -256,7 +257,8 @@ class BrailleStation:
             "unread": self.unread,
             "compose_cells": compose_cells,
             "compose_text": self.translator.to_text(compose_cells, self.table) if compose_cells else "",
-            "current": {"message_id": cur.message_id, "author": cur.author, "text": cur.text, "cells": cur.cells}
+            "current": {"message_id": cur.message_id, "author": cur.author, "text": cur.text, "note": cur.note,
+                        "cells": cur.cells}
             if cur else None,
             "devices": [a.status().public() for a in self.adapters],
             "hardware_connected": bool(self.hardware()),
