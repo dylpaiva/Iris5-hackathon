@@ -43,6 +43,10 @@ else:
     _IMPORT_ERROR = None
 
 
+# BRLTTY drivers that render to software instead of pins. Reported honestly in the UI.
+VIRTUAL_DRIVERS = {"TTY", "XWindow", "Virtual", "No Braille"}
+
+
 def decode_key(code: int) -> InputEvent | None:
     """Translate a BrlAPI key code into a BRIDGE InputEvent (pure function, unit-tested)."""
     if brlapi is None:
@@ -169,10 +173,15 @@ class BrlapiAdapter(BrailleAdapter):
                 if cols == 0:
                     raise RuntimeError("BRLTTY is running but reports no display (is the display plugged in and powered on?)")
                 conn.enterTtyModeWithPath()
+                virtual = driver in VIRTUAL_DRIVERS
+                label = (f"BRLTTY virtual display ({driver} driver)" if virtual
+                         else f"{driver} via BRLTTY" if driver else "BRLTTY display")
+                detail = f"{cols}×{rows} cells. BRIDGE owns the display while connected."
+                if virtual:
+                    detail += " This is BRLTTY's software display for testing, not a physical device."
                 self._set_status(connected=True, driver=driver, model=model, columns=cols, rows=rows,
-                                 can_display=True, can_input=True, error=None,
-                                 label=f"{driver} via BRLTTY" if driver else "BRLTTY display",
-                                 detail=f"{cols}×{rows} cells. BRIDGE owns the display while connected.")
+                                 can_display=True, can_input=True, error=None, label=label, detail=detail,
+                                 extra={"virtual": virtual})
                 log.info("BrlAPI connected: driver=%s model=%s size=%sx%s", driver, model, cols, rows)
                 last_frame = b""
                 while not self._stop.is_set():

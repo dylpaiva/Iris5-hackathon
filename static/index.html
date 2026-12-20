@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BRIDGE · Start a conversation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="/" id="brand">BRIDGE</a>
+    <span class="spacer"></span>
+    <span id="sys-signspeak"></span>
+    <span id="sys-braille"></span>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <h1>Talk across sign and braille.</h1>
+      <p>BRIDGE lets a Deaf person who signs and a DeafBlind person who reads braille hold one conversation.
+         Signing is translated to English by Sign-Speak IRIS&nbsp;5 and sent to a refreshable braille display.
+         Braille replies come back as English text.</p>
+    </section>
+
+    <form id="join" class="stack" novalidate>
+      <div class="card">
+        <fieldset>
+          <legend>How do you take part?</legend>
+          <div class="roles" id="roles">
+            <label class="role">
+              <input type="radio" name="role" value="signer" checked>
+              <span class="t">I sign (ASL)</span>
+              <span class="d">Use your camera. Review the English before it's sent.</span>
+              <span class="io d"><strong>Send:</strong> ASL video · <strong>Receive:</strong> on-screen English</span>
+            </label>
+            <label class="role">
+              <input type="radio" name="role" value="braille">
+              <span class="t">I read braille</span>
+              <span class="d">Messages arrive on your braille display. Reply with its braille keys.</span>
+              <span class="io d"><strong>Send:</strong> braille keyboard · <strong>Receive:</strong> braille display</span>
+            </label>
+            <label class="role">
+              <input type="radio" name="role" value="hearing">
+              <span class="t">I type</span>
+              <span class="d">For a helper, interpreter or anyone joining from a keyboard.</span>
+              <span class="io d"><strong>Send:</strong> typed English · <strong>Receive:</strong> text and speech</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <details style="margin-top:1rem">
+          <summary>Customise how I send and receive</summary>
+          <div class="grid" style="grid-template-columns:1fr 1fr; margin-top:.8rem">
+            <fieldset>
+              <legend class="small">I send with</legend>
+              <div class="checks" id="inputs"></div>
+            </fieldset>
+            <fieldset>
+              <legend class="small">I receive as</legend>
+              <div class="checks" id="outputs"></div>
+            </fieldset>
+          </div>
+        </details>
+      </div>
+
+      <div class="card grid" style="grid-template-columns: 1fr 1fr auto; align-items:end">
+        <div>
+          <label class="lbl" for="name">Your name</label>
+          <input class="field" id="name" name="name" autocomplete="given-name" maxlength="40" required>
+        </div>
+        <div>
+          <label class="lbl" for="room">Room code</label>
+          <input class="field" id="room" name="room" value="demo" pattern="[a-z0-9-]{1,32}" maxlength="32"
+                 aria-describedby="room-hint">
+          <span id="room-hint" class="small muted">Both people use the same code.</span>
+        </div>
+        <button class="btn btn-primary" type="submit">Join conversation</button>
+      </div>
+      <p id="join-error" class="banner bad" role="alert" hidden></p>
+    </form>
+
+    <section class="grid" style="grid-template-columns: 1fr 1fr; margin-top:1.25rem">
+      <div class="card notice">
+        <h2>Before you rely on it</h2>
+        <p>BRIDGE uses automated sign language recognition. It can miss or misread signs. The signer always
+           reviews the English before it's sent, and messages say when the translation was uncertain.</p>
+        <p><strong>For medical, legal, emergency or other high-stakes conversations, use a qualified
+           ASL interpreter or a DeafBlind interpreter / Support Service Provider.</strong></p>
+      </div>
+      <div class="card notice">
+        <h2>Your privacy</h2>
+        <p>Video is sent to Sign-Speak for translation and deleted from BRIDGE as soon as it's uploaded.
+           Conversations live only in this server's memory and disappear when you clear the room or stop the server.
+           Nothing is saved unless everyone turns on <em>Keep transcript</em>.</p>
+        <p class="small muted">Sign-Speak keeps translation results for up to 30 days under its own terms.</p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { api, qs, qsa, el, pill, signspeakPill, brailleStatus, LOGO } from "/static/js/common.js";
+    qs("#brand").insertAdjacentHTML("afterbegin", LOGO);
+
+    const cfg = await api("/api/config");
+    qs("#sys-signspeak").replaceChildren(signspeakPill(cfg));
+    const st = (await api("/api/braille")).station;
+    const bs = brailleStatus(st);
+    qs("#sys-braille").replaceChildren(pill(bs.kind, bs.detail ? `${bs.text} · ${bs.detail}` : bs.text));
+
+    const mk = (box, name, entries, type) => {
+      for (const [key, v] of Object.entries(entries)) {
+        const planned = v.status !== "available";
+        box.append(el("label", {}, el("input", { type, name, value: key, disabled: planned }),
+          v.label + (planned ? " (planned)" : "")));
+      }
+    };
+    mk(qs("#inputs"), "input", cfg.inputs, "radio");
+    mk(qs("#outputs"), "outputs", cfg.outputs, "checkbox");
+
+    const applyPreset = () => {
+      const role = qs("input[name=role]:checked").value;
+      const p = cfg.presets[role];
+      qsa("input[name=input]").forEach((i) => (i.checked = i.value === p.input));
+      qsa("input[name=outputs]").forEach((i) => (i.checked = p.outputs.includes(i.value)));
+    };
+    qsa("input[name=role]").forEach((r) => r.addEventListener("change", applyPreset));
+    applyPreset();
+
+    const saved = JSON.parse(localStorage.getItem("bridge.profile") || "{}");
+    if (saved.name) qs("#name").value = saved.name;
+    if (saved.room) qs("#room").value = saved.room;
+
+    qs("#join").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = qs("#join-error");
+      errBox.hidden = true;
+      const name = qs("#name").value.trim();
+      const room = qs("#room").value.trim().toLowerCase();
+      if (!name) { errBox.textContent = "Add your name so the other person knows who's talking."; errBox.hidden = false; qs("#name").focus(); return; }
+      if (!/^[a-z0-9-]{1,32}$/.test(room)) { errBox.textContent = "Room codes use lowercase letters, numbers and dashes."; errBox.hidden = false; qs("#room").focus(); return; }
+      const role = qs("input[name=role]:checked").value;
+      const input = qs("input[name=input]:checked")?.value;
+      const outputs = qsa("input[name=outputs]:checked").map((i) => i.value);
+      try {
+        const res = await api(`/api/rooms/${room}/join`, { method: "POST", json: { name, role, input, outputs } });
+        localStorage.setItem("bridge.profile", JSON.stringify({ name, room }));
+        const pid = res.participant.id;
+        const page = res.participant.outputs.includes("braille_display") || res.participant.input === "braille_keys" ? "/braille" : "/signer";
+        location.href = `${page}?room=${room}&pid=${pid}`;
+      } catch (err) {
+        errBox.textContent = `Couldn't join: ${err.message}`;
+        errBox.hidden = false;
+      }
+    });
+  </script>
+</body>
+</html>

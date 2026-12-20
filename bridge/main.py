@@ -115,13 +115,15 @@ class Hub:
     # -- delivery -----------------------------------------------------------------
     async def deliver(self, room: Room, msg) -> None:
         for p in room.participants.values():
-            if p.id == msg.author_id:
+            is_station = room.id == self.station_room and p.id == self.station_participant
+            if p.id == msg.author_id or not (p.online or is_station):
                 continue
             record: dict[str, Any] = {"outputs": list(p.outputs)}
-            if "braille_display" in p.outputs and room.id == self.station_room and p.id == self.station_participant:
+            if "braille_display" in p.outputs and is_station:
                 await self.station.deliver(msg.id, msg.author_name, msg.text)
                 hw = self.station.hardware()
-                record["braille"] = ({"kind": "hardware", "label": hw[0].status().label} if hw
+                record["braille"] = ({"kind": "virtual" if hw[0].status().extra.get("virtual") else "hardware",
+                                      "label": hw[0].status().label} if hw
                                      else {"kind": "simulator", "label": "Simulated display"})
             msg.delivered_to[p.id] = record
         await self.broadcast(room.id, {"type": "message", "message": msg.public()})
@@ -256,7 +258,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if body.outputs:
                 p.outputs = [o for o in body.outputs if o in OUTPUTS] or p.outputs
         else:
-            p = room.add_participant(body.name, body.role, body.input, body.outputs)
+            # Same person coming back without their id (new tab, cleared storage): reuse their seat.
+            p = next((q for q in room.participants.values() if not q.online and q.role == body.role
+                      and q.name.lower() == (body.name or "").strip().lower()), None)
+            if p:
+                if body.input in INPUTS:
+                    p.input = body.input
+                if body.outputs:
+                    p.outputs = [o for o in body.outputs if o in OUTPUTS] or p.outputs
+            else:
+                p = room.add_participant(body.name, body.role, body.input, body.outputs)
         if "braille_display" in p.outputs:
             if hub.station_room != room.id or hub.station_participant != p.id:
                 hub.station.reset()

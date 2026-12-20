@@ -24,7 +24,7 @@ from bridge.braille import BrailleTranslator  # noqa: E402
 from bridge.braille.devices.brlapi_adapter import decode_key  # noqa: E402
 from bridge.braille.station import BrailleStation  # noqa: E402
 
-SOCKET = ":7"
+SOCKET = ":19"  # not :0 (system) or :7 (scripts/virtual_display.py)
 
 
 @pytest.fixture
