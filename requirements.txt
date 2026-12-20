@@ -1,0 +1,7 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.27
+python-multipart>=0.0.9
+# Braille (install from your OS, see docs/HARDWARE.md):
+#   liblouis Python bindings ("louis")  -> apt install python3-louis
+#   BrlAPI Python bindings ("brlapi")   -> apt install python3-brlapi brltty
