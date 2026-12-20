@@ -27,6 +27,7 @@ from .translator import BrailleTranslator
 log = logging.getLogger(__name__)
 
 CURSOR = mask_to_char(0b11000000)  # dots 7-8
+MAX_COMPOSE = 1000                  # cells; a reply longer than this is almost certainly a stuck key
 
 
 @dataclass
@@ -67,6 +68,7 @@ class BrailleStation:
         self.on_send: SendCallback | None = None
         self.on_state: StateCallback | None = None
         self.last_event: dict | None = None
+        self.notice = ""  # short status for the braille reader's helpers (shown on screen, announced)
         self._lock = asyncio.Lock()
 
     # -- lifecycle ------------------------------------------------------------
@@ -122,6 +124,7 @@ class BrailleStation:
         return it
 
     def reset(self) -> None:
+        self.notice = ""
         self.items.clear()
         self.index = -1
         self.page = 0
@@ -134,8 +137,11 @@ class BrailleStation:
         send: tuple[str, str] | None = None
         async with self._lock:
             self.last_event = {"type": ev.type, "value": ev.value, "source": ev.source, "at": time.time()}
+            self.notice = ""
             cols = self.columns
-            if ev.type == "dots" and isinstance(ev.value, int):
+            if ev.type in ("dots", "char", "space") and len(self.compose) >= MAX_COMPOSE:
+                self.notice = f"Reply is at the {MAX_COMPOSE}-cell limit. Send it or delete some."
+            elif ev.type == "dots" and isinstance(ev.value, int):
                 self.mode = "compose"
                 self.compose.append(mask_to_char(ev.value))
             elif ev.type == "char" and isinstance(ev.value, str):
@@ -154,10 +160,18 @@ class BrailleStation:
             elif ev.type == "enter":
                 if self.mode == "compose" and "".join(self.compose).strip(BLANK):
                     cells = "".join(self.compose).strip(BLANK)
-                    text = self.translator.to_text(cells, self.table)
-                    send = (text, cells)
-                    self.compose.clear()
-                    self.mode = "read"
+                    text = " ".join(self.translator.to_text(cells, self.table).split())
+                    if text:
+                        send = (text, cells)
+                        self.compose.clear()
+                        self.mode = "read"
+                        if self.unread and self.items:  # show what arrived while they were writing
+                            self.index, self.page = len(self.items) - 1, 0
+                        self.unread = False
+                    else:
+                        self.notice = "That braille didn't translate to any English. Check it, or change the braille code."
+                elif self.mode == "compose":
+                    self.notice = "Nothing to send yet."
             elif ev.type == "pan_right":
                 self._pan(+1, cols)
             elif ev.type == "pan_left":
@@ -185,6 +199,7 @@ class BrailleStation:
 
     async def discard_compose(self) -> None:
         self.compose.clear()
+        self.notice = ""
         self.mode = "read"
         await self.render()
 
@@ -265,6 +280,7 @@ class BrailleStation:
             "translator": self.translator.engine_info(),
             "tables": self.translator.tables(),
             "last_event": self.last_event,
+            "notice": self.notice,
         }
 
     async def render(self) -> None:

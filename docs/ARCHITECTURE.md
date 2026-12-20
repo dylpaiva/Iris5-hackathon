@@ -62,5 +62,7 @@ Sign-Speak also offers `POST /realtime/calls` (WebRTC). The async API is the bet
 
 ## Security notes
 
+* Each participant gets a secret token at join (`X-Bridge-Token` header, `?token=` on the WebSocket). Ids are public, tokens aren't. Braille endpoints also check that the caller owns the braille station, and only one online person can own it.
+* Events are scoped: room events go to that room, translation drafts go only to their author, and the braille display state goes only to the station's room. `/api/health` and `/api/config` carry no conversation content.
 * Secret key server-side only. If BRIDGE is ever deployed with a browser talking to Sign-Speak directly, use a publishable `s8k_pk_` key with a per-key quota (per Sign-Speak's auth docs).
-* Room codes are not authentication. This is a local/LAN prototype; put it behind real auth before exposing it to the internet.
+* This is a local/LAN prototype: no accounts, room codes aren't passwords. Put it behind real auth and HTTPS before exposing it to the internet.

@@ -2,21 +2,32 @@
 import {
   api, qs, qsa, el, pill, params, connectSocket, announce, speak, brailleStatus, renderCells, fmtTime, LOGO,
 } from "/static/js/common.js";
-import { renderConversation } from "/static/js/conversation.js";
+import { renderConversation, setupPrivacy, setupLeave, rejoin } from "/static/js/conversation.js";
 
 qs("#brand").insertAdjacentHTML("afterbegin", LOGO);
 const { room: roomId, pid } = params();
-if (!pid) location.href = "/";
+if (!pid) location.replace("/");
 
 let me, room, station;
+let renderPrivacy = null;
+let lastNotice = "";
 
 async function join() {
-  const saved = JSON.parse(localStorage.getItem("bridge.profile") || "{}");
-  const res = await api(`/api/rooms/${roomId}/join`, { method: "POST", json: { participant_id: pid, name: saved.name || "", role: "braille" } });
-  if (res.participant.id !== pid) history.replaceState(null, "", `/braille?room=${roomId}&pid=${res.participant.id}`);
+  let res;
+  try {
+    res = await rejoin(roomId, pid, "braille", "/braille");
+  } catch (err) {
+    document.body.prepend(el("p", { class: "banner bad", role: "alert" }, `Couldn't join: ${err.message} `, el("a", { href: "/" }, "Back to start")));
+    throw err;
+  }
   me = res.participant;
   room = res.room;
   station = res.station;
+  if (!station) {
+    document.body.prepend(el("p", { class: "banner bad", role: "alert" },
+      "This profile doesn't receive braille, so the braille station isn't yours. ", el("a", { href: "/" }, "Back to start")));
+    throw new Error("not the braille participant");
+  }
   qs("#who").textContent = `${me.name} · braille`;
   qs("#speak").checked = me.outputs.includes("speech");
   const sel = qs("#table");
@@ -24,9 +35,13 @@ async function join() {
   renderAll();
 }
 await join();
+renderPrivacy = setupPrivacy(roomId, () => room, () => me.id);
+setupLeave(roomId);
+renderPrivacy();
 
-connectSocket(roomId, me.id, onEvent, (s) => {
-  qs("#conn-pill").replaceChildren(s === "open" ? pill("ok", "Live") : pill("bad", "Reconnecting…"));
+connectSocket(roomId, onEvent, (s) => {
+  qs("#conn-pill").replaceChildren(
+    s === "open" ? pill("ok", "Live") : s === "expired" ? pill("bad", "Session expired. Rejoin from the start page") : pill("bad", "Reconnecting…"));
 });
 
 function onEvent(evt) {
@@ -51,6 +66,7 @@ function renderAll() { renderConvo(); renderStation(); }
 
 function renderConvo() {
   renderConversation(qs("#convo"), room, me.id);
+  if (renderPrivacy) renderPrivacy();
   const last = [...room.messages].reverse().find((m) => m.author_id !== me.id);
   if (last) {
     qs("#latest").textContent = `${last.author_name}: ${last.text}`;
@@ -64,23 +80,27 @@ function renderConvo() {
 function renderStation() {
   const s = station;
   const bs = brailleStatus(s);
-  qs("#hw-pill").replaceChildren(pill(bs.kind, bs.detail && bs.hw ? `${bs.text} · ${bs.detail}` : bs.text));
+  const virtual = !!bs.hw?.extra?.virtual;
+  qs("#hw-pill").replaceChildren(pill(bs.kind, virtual ? bs.detail : bs.hw ? `${bs.text} · ${bs.detail}` : bs.text));
   const sim = !bs.hw;
   qs("#sim-banner").hidden = !sim;
   qs("#shell").classList.toggle("sim", sim);
-  qs("#display-kind").replaceChildren(sim ? pill("sim", "Simulated") : pill("ok", "Mirroring hardware"));
+  qs("#display-kind").replaceChildren(sim ? pill("sim", "Simulated") : virtual ? pill("sim", "Mirroring BRLTTY test display") : pill("ok", "Mirroring hardware"));
   qs("#display-label").textContent = sim ? `Simulated ${s.columns}-cell display` : `Mirror of ${bs.hw.label} · ${s.columns} cells`;
   qs("#display-pos").textContent = s.mode === "compose" ? "Writing reply" + (s.unread ? " · new message waiting" : "")
     : s.count ? `Message ${s.index} of ${s.count} · page ${s.page} of ${s.pages}` : "Idle";
   renderCells(qs("#cells"), s.window, { columns: s.columns });
   qs("#display-text").textContent = s.window_text || "";
-  qs("#dots-readout").textContent = s.window_dots ? `Dots: ${s.window_dots}` : "";
+  qs("#dots-readout").textContent = s.window_dots ? `Dots: ${s.window_dots.split(" ").map((d) => (d === "0" ? "/" : d)).join(" ")}` : "";
   qs("#table").value = s.table;
 
   // compose
   renderCells(qs("#compose-cells"), s.compose_cells || "", { columns: Math.max(12, [...(s.compose_cells || "")].length) });
   qs("#compose-text").textContent = s.compose_cells ? `Reads as: ${s.compose_text || "(not a complete word yet)"}` : "Nothing typed yet.";
   qs("#send-braille").disabled = !s.compose_cells;
+  if (s.notice && s.notice !== lastNotice) announce(s.notice, true);
+  lastNotice = s.notice;
+  qs("#compose-status").textContent = s.notice || "";
   qs("#discard-braille").disabled = !s.compose_cells;
 
   // devices
@@ -103,11 +123,22 @@ function renderStation() {
 }
 
 // ---------- display controls ----------
-const sendEvent = (type, value) => api("/api/braille/input", { method: "POST", json: { type, value } }).then((snap) => { station = snap; renderStation(); });
+const status = (t) => { qs("#compose-status").textContent = t; };
+async function sendEvent(type, value) {
+  try {
+    station = await api("/api/braille/input", { method: "POST", json: { type, value } });
+    renderStation();
+    status("");
+  } catch (err) {
+    status(`Couldn't use that key: ${err.message}`);
+  }
+}
 qsa("[data-ev]").forEach((b) => b.addEventListener("click", () => sendEvent(b.dataset.ev)));
-qs("#table").addEventListener("change", (e) => api("/api/braille/table", { method: "POST", json: { table: e.target.value } }));
+qs("#table").addEventListener("change", (e) => api("/api/braille/table", { method: "POST", json: { table: e.target.value } })
+  .then(() => announce("Braille code changed.")).catch((err) => status(`Couldn't change the braille code: ${err.message}`)));
 qs("#send-braille").addEventListener("click", () => sendEvent("enter"));
-qs("#discard-braille").addEventListener("click", () => api("/api/braille/mode", { method: "POST", json: { mode: "discard" } }));
+qs("#discard-braille").addEventListener("click", () => api("/api/braille/mode", { method: "POST", json: { mode: "discard" } })
+  .then(() => announce("Reply discarded.")).catch((err) => status(err.message)));
 
 // ---------- Perkins keyboard emulation ----------
 const DOT_KEYS = { KeyF: 1, KeyD: 2, KeyS: 3, KeyJ: 4, KeyK: 5, KeyL: 6, KeyA: 7, Semicolon: 8 };
@@ -157,7 +188,11 @@ qs("#reply-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = qs("#reply").value.trim();
   if (!text) return;
-  await api("/api/braille/reply-text", { method: "POST", json: { text } });
-  qs("#reply").value = "";
+  try {
+    await api("/api/braille/reply-text", { method: "POST", json: { text } });
+    qs("#reply").value = "";
+  } catch (err) {
+    announce(`Couldn't send: ${err.message}`, true);
+  }
 });
 qs("#reply").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); qs("#reply-form").requestSubmit(); } });

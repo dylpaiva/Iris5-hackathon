@@ -87,8 +87,9 @@ class BrailleTranslator:
             return ""
         if self.use_louis:
             out = louis.translateString([t], text, mode=louis.dotsIO | louis.ucBrl)
-            # liblouis renders spaces as U+2800 in ucBrl mode already; make sure.
-            return out.replace(" ", BLANK)
+            out = out.replace(" ", BLANK)
+            # Safety net: anything that isn't a braille cell becomes a full cell rather than garbage.
+            return "".join(c if "\u2800" <= c <= "\u28ff" else "\u283f" for c in out)
         return _fallback_forward(text)
 
     # -- backward -----------------------------------------------------------
@@ -103,12 +104,60 @@ class BrailleTranslator:
         return _fallback_backward(cells)
 
 
+_EMOJI_WORDS = {
+    "\u2764": "heart", "\U0001F600": "smile", "\U0001F642": "smile", "\U0001F603": "smile", "\U0001F604": "smile",
+    "\U0001F60A": "smile", "\U0001F602": "laughing", "\U0001F923": "laughing", "\U0001F44D": "thumbs up",
+    "\U0001F44E": "thumbs down", "\U0001F44B": "wave", "\U0001F64F": "thank you", "\U0001F622": "sad",
+    "\U0001F62D": "crying", "\U0001F44F": "clapping", "\U0001F389": "celebrate", "\u2705": "check mark",
+    "\u274C": "cross mark", "\U0001F914": "thinking", "\U0001F60D": "heart eyes", "\U0001F525": "fire",
+}
+_KEEP_SYMBOLS = set("$%&@#*+=/\\<>^_|~`€£¥¢°©®™×÷§¶•")
+
+
 def _normalise(text: str) -> str:
-    # Typographic quotes/dashes -> forms every table handles. Collapse whitespace.
-    repl = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2014": "-", "\u2013": "-", "\u2026": "..."}
-    for a, b in repl.items():
-        text = text.replace(a, b)
-    return " ".join(text.split())
+    """Make text safe for every braille table.
+
+    * Typographic quotes/dashes/ellipsis -> plain forms.
+    * Emoji -> a word in parentheses (liblouis would otherwise emit hex-escape gibberish).
+    * Letters from scripts English braille tables can't show -> "(non-English text)".
+    """
+    import unicodedata
+
+    repl = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2014": "-", "\u2013": "-",
+            "\u2026": "...", "\u00a0": " "}
+    out: list[str] = []
+    foreign = False
+    for ch in text:
+        ch = repl.get(ch, ch)
+        if ch in ("\ufe0f", "\ufe0e", "\u200d") or unicodedata.category(ch) in ("Mn", "Cf") and ord(ch) > 0x2FF:
+            continue  # variation selectors, zero-width joiners, combining marks outside Latin
+        code = ord(ch)
+        if code < 0x250 or ch in repl.values() or ch in _KEEP_SYMBOLS:
+            foreign = False
+            out.append(ch)
+            continue
+        cat = unicodedata.category(ch)
+        if cat.startswith("L"):
+            if "LATIN" in unicodedata.name(ch, ""):
+                out.append(ch)
+                foreign = False
+            elif not foreign:
+                out.append(" (non-English text) ")
+                foreign = True
+            continue
+        foreign = False
+        if ch in _EMOJI_WORDS:
+            out.append(f" ({_EMOJI_WORDS[ch]}) ")
+        elif cat in ("So", "Sk", "Sm", "Sc"):
+            name = unicodedata.name(ch, "symbol").lower()
+            out.append(f" ({name}) ")
+        elif cat.startswith("P"):
+            out.append(ch if cat in ("Pd",) else " ")
+        elif cat.startswith("N"):
+            out.append(str(unicodedata.digit(ch, "")) if unicodedata.digit(ch, None) is not None else " ")
+        else:
+            out.append(" ")
+    return " ".join("".join(out).split())
 
 
 # ---------------------------------------------------------------------------

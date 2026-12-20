@@ -82,3 +82,27 @@ async def test_char_events_from_keysyms():
     for ch in "ok":
         await st.handle_event(InputEvent("char", ch))
     assert st.snapshot()["compose_text"] == "ok"
+
+
+async def test_untranslatable_braille_is_not_sent():
+    st = station()
+    sent = []
+
+    async def on_send(text, cells):
+        sent.append(text)
+
+    st.on_send = on_send
+    await st.start()
+    await st.handle_event(InputEvent("dots", dots_to_mask("6")))  # a lone capital sign has no English
+    await st.handle_event(InputEvent("enter"))
+    assert not sent and st.snapshot()["notice"] and st.snapshot()["mode"] == "compose"
+
+
+async def test_compose_is_capped():
+    from bridge.braille.station import MAX_COMPOSE
+
+    st = station()
+    await st.start()
+    for _ in range(MAX_COMPOSE + 5):
+        await st.handle_event(InputEvent("dots", dots_to_mask("1")))
+    assert len(st.compose) == MAX_COMPOSE and "limit" in st.snapshot()["notice"]

@@ -149,9 +149,10 @@ class BrlapiAdapter(BrailleAdapter):
 
     # -- worker thread ------------------------------------------------------
     def _set_status(self, **kw) -> None:
+        changed = any(getattr(self._status, k) != v for k, v in kw.items())
         for k, v in kw.items():
             setattr(self._status, k, v)
-        if self._loop:
+        if changed and self._loop:  # retries every few seconds shouldn't spam every screen
             asyncio.run_coroutine_threadsafe(self.status_changed(), self._loop)
 
     def _emit_threadsafe(self, ev: InputEvent) -> None:

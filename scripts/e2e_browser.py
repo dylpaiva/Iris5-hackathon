@@ -28,12 +28,7 @@ def type_cell(page, keys):
         page.keyboard.up(k)
 
 
-import urllib.request
-
-try:  # start from an empty room
-    urllib.request.urlopen(urllib.request.Request(BASE + "/api/rooms/demo/clear", method="POST"))
-except Exception:
-    pass
+ROOM = f"e2e-{int(time.time())}"  # fresh room every run
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=CHROME, args=[
@@ -49,6 +44,7 @@ with sync_playwright() as p:
     # --- braille reader joins
     b.goto(BASE + "/")
     b.get_by_label("Your name").fill("Sam")
+    b.get_by_label("Room code").fill(ROOM)
     b.locator("label.role", has_text="I read braille").click()
     shot(b, "01-home")
     b.get_by_role("button", name="Join conversation").click()
@@ -58,6 +54,8 @@ with sync_playwright() as p:
     # --- signer joins
     a.goto(BASE + "/")
     a.get_by_label("Your name").fill("Dylan")
+    a.get_by_label("Room code").fill(ROOM)
+    a.locator("label.role", has_text="I sign (ASL)").click()
     a.get_by_role("button", name="Join conversation").click()
     a.wait_for_url("**/signer?*")
     time.sleep(1)
@@ -103,9 +101,23 @@ with sync_playwright() as p:
     shot(a, "07-signer-got-reply")
     shot(b, "08-braille-after-send")
 
-    # --- privacy controls
+    # --- privacy: transcript needs both people to agree
     a.locator("#keep").check()
-    expect(a.locator("#download")).to_have_attribute("aria-disabled", "false")
+    expect(a.locator("#consent-status")).to_contain_text("Waiting for: Sam")
+    expect(a.locator("#download")).to_be_disabled()
+    b.locator("#keep").check()
+    expect(a.locator("#download")).to_be_enabled()
+    with a.expect_download() as dl:
+        a.locator("#download").click()
+    assert "really nice" in open(dl.value.path()).read()
+
+    # --- reload keeps the same identity (token in sessionStorage), conversation intact
+    a.reload()
+    expect(a.locator("#convo .msg")).to_have_count(2)
+
+    # --- leave
+    b.locator("#leave").click()
+    b.wait_for_url(BASE + "/")
 
     print("JS errors:", errors)
     print("OK: full two-way conversation in real Chrome")

@@ -31,10 +31,17 @@ def client():
         yield c
 
 
-def wait_job(client, job_id, timeout=20):
+def join(client, room, name, role):
+    r = client.post(f"/api/rooms/{room}/join", json={"name": name, "role": role})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    return d["participant"], {"X-Bridge-Token": d["token"]}, d["token"]
+
+
+def wait_job(client, job_id, h, timeout=20):
     end = time.time() + timeout
     while time.time() < end:
-        j = client.get(f"/api/jobs/{job_id}").json()
+        j = client.get(f"/api/jobs/{job_id}", headers=h).json()
         if j["status"] in ("completed", "failed", "canceled", "timeout"):
             return j
         time.sleep(0.1)
@@ -43,78 +50,159 @@ def wait_job(client, job_id, timeout=20):
 
 def test_full_two_way_conversation(client, sample_video):
     cfg = client.get("/api/config").json()
-    assert cfg["signspeak_mode"] == "mock" and "signspeak_api_key" not in str(cfg)
+    assert cfg["signspeak_mode"] == "mock" and "s8k_" not in str(cfg)
 
-    signer = client.post("/api/rooms/demo/join", json={"name": "Dylan", "role": "signer"}).json()["participant"]
-    reader = client.post("/api/rooms/demo/join", json={"name": "Sam", "role": "braille"}).json()["participant"]
-    assert reader["outputs"] == ["braille_display"]
+    signer, hs, ts = join(client, "demo", "Dylan", "signer")
+    reader, hb, tb = join(client, "demo", "Sam", "braille")
+    assert reader["outputs"] == ["braille_display"] and "token" not in reader
 
-    with client.websocket_connect(f"/ws/demo?participant_id={signer['id']}") as ws:
-        r = client.post("/api/rooms/demo/translations", data={"participant_id": signer["id"]},
+    with client.websocket_connect(f"/ws/demo?token={ts}") as ws_signer, \
+         client.websocket_connect(f"/ws/demo?token={tb}") as ws_reader:
+        r = client.post("/api/rooms/demo/translations", headers=hs,
                         files={"video": ("clip.webm", sample_video, "video/webm")})
-        assert r.status_code == 202
-        job = wait_job(client, r.json()["id"])
+        assert r.status_code == 202, r.text
+        job = wait_job(client, r.json()["id"], hs)
         assert job["status"] == "completed" and job["mode"] == "mock" and job["text"]
         assert job["video_seconds"] and 1.5 < job["video_seconds"] < 2.5  # transcoded by ffmpeg
 
-        # signer corrects the machine translation before sending
+        # the braille reader can't see or touch the signer's draft
+        assert client.get(f"/api/jobs/{job['id']}", headers=hb).status_code == 404
+
         corrected = job["text"].replace("nice", "great")
-        msg = client.post("/api/rooms/demo/messages", json={
-            "participant_id": signer["id"], "text": corrected, "job_id": job["id"], "share_correction": True}).json()
+        msg = client.post("/api/rooms/demo/messages", headers=hs, json={
+            "text": corrected, "job_id": job["id"], "share_correction": True}).json()
+        assert msg["source"] == "asl_video" and msg["original_text"] == job["text"] and msg["edited"]
         assert msg["translation"]["feedback"] == "sent"
         assert client.app.state.hub.backend.feedback_log[-1][1:] == ("bad", corrected)
-        assert msg["source"] == "asl_video" and msg["original_text"] == job["text"]
         assert msg["delivered_to"][reader["id"]]["braille"]["kind"] == "simulator"
 
-        st = client.get("/api/braille").json()["station"]
-        assert st["current"]["text"] == corrected
-        assert st["window"].strip("\u2800")
+        st = client.get("/api/braille", headers=hb).json()["station"]
+        assert st["current"]["text"] == corrected and st["window"].strip("\u2800")
+        assert "mock translation" in st["window_text"]  # the braille reader is told it's a mock too
 
-        # braille reader types "yes" in UEB grade 2 ... y=13456 e=15 s=234, then dot 8 to send
+        # braille reader types "yes" in UEB grade 2: y=13456 e=15 s=234, then send
         for mask in (0b111101, 0b10001, 0b1110):
-            client.post("/api/braille/input", json={"type": "dots", "value": mask})
-        assert client.get("/api/braille").json()["station"]["compose_text"] == "yes"
-        client.post("/api/braille/input", json={"type": "enter"})
+            client.post("/api/braille/input", headers=hb, json={"type": "dots", "value": mask})
+        assert client.get("/api/braille", headers=hb).json()["station"]["compose_text"] == "yes"
+        client.post("/api/braille/input", headers=hb, json={"type": "enter"})
 
-        room = client.get("/api/rooms/demo").json()
-        last = room["messages"][-1]
+        last = client.get("/api/rooms/demo", headers=hs).json()["messages"][-1]
         assert last["author_id"] == reader["id"] and last["text"] == "yes" and last["source"] == "braille_keys"
-        assert last["braille_cells"]
 
-        seen = set()
-        for _ in range(30):
+        def drain(ws, stop):
+            seen = []
+            for _ in range(60):
+                evt = ws.receive_json()
+                seen.append(evt)
+                if stop(evt):
+                    break
+            return seen
+
+        sig = drain(ws_signer, lambda e: e["type"] == "message" and e["message"]["author_id"] == reader["id"])
+        done = [e["job"] for e in sig if e["type"] == "job" and e["job"]["status"] == "completed"]
+        assert len(done) == 1 and done[0]["text"], "the single 'completed' event must carry the text"
+        rdr = drain(ws_reader, lambda e: e["type"] == "message" and e["message"]["author_id"] == reader["id"])
+        assert not any(e["type"] == "job" for e in rdr), "drafts must not reach other participants"
+
+
+def test_auth_is_required_and_scoped(client):
+    a, ha, _ = join(client, "r1", "A", "signer")
+    b, hb, _ = join(client, "r1", "B", "braille")
+    x, hx, tx = join(client, "other", "X", "signer")
+    assert client.get("/api/rooms/r1").status_code == 401
+    assert client.post("/api/rooms/r1/messages", json={"text": "hi"}).status_code == 401
+    assert client.get("/api/rooms/r1", headers=hx).status_code == 403
+    assert client.post("/api/rooms/r1/messages", headers=hx, json={"text": "hi"}).status_code == 403
+    assert client.post("/api/braille/input", headers=ha, json={"type": "enter"}).status_code == 403
+    assert client.post("/api/braille/input", headers=hx, json={"type": "enter"}).status_code == 403
+    # an id alone doesn't let you take over someone's seat
+    r = client.post("/api/rooms/r1/join", json={"participant_id": a["id"], "name": "Mallory", "role": "signer"}).json()
+    assert r["participant"]["id"] != a["id"]
+    # websocket without a valid token is refused
+    with client.websocket_connect("/ws/r1?token=nope") as ws:
+        assert ws.receive_json()["type"] == "error"
+    # a socket in another room never receives this room's braille display
+    with client.websocket_connect(f"/ws/other?token={tx}") as ws:
+        client.post("/api/rooms/r1/messages", headers=ha, json={"text": "secret plans"})
+        client.post("/api/rooms/other/messages", headers=hx, json={"text": "marker"})
+        for _ in range(20):
             evt = ws.receive_json()
-            seen.add(evt["type"])
-            if evt["type"] == "message" and evt["message"]["author_id"] == reader["id"]:
+            assert "secret plans" not in str(evt)
+            if evt["type"] == "message" and evt["message"]["text"] == "marker":
                 break
-        assert {"job", "message", "braille"} <= seen
+    # public status endpoints carry no conversation content
+    assert "secret plans" not in client.get("/api/health").text
+    # the start page can't read the braille display without being the braille participant
+    assert client.get("/api/braille").status_code == 401
 
 
-def test_transcript_requires_consent_and_clear_wipes(client):
-    p = client.post("/api/rooms/r2/join", json={"name": "A", "role": "hearing"}).json()["participant"]
-    client.post("/api/rooms/r2/messages", json={"participant_id": p["id"], "text": "hello"})
-    assert client.get("/api/rooms/r2/transcript.txt").status_code == 403
-    client.post("/api/rooms/r2/retention", json={"keep": True})
-    t = client.get("/api/rooms/r2/transcript.txt")
-    assert t.status_code == 200 and "hello" in t.text
-    client.post("/api/rooms/r2/clear")
-    assert client.get("/api/rooms/r2").json()["messages"] == []
+def test_transcript_needs_everyones_consent_and_clear_wipes(client):
+    a, ha, ta = join(client, "r2", "A", "hearing")
+    b, hb, tb = join(client, "r2", "B", "hearing")
+    client.post("/api/rooms/r2/messages", headers=ha, json={"text": "hello"})
+    client.post("/api/rooms/r2/messages", headers=hb, json={"text": "hi back"})
+    assert client.get("/api/rooms/r2/transcript.txt", headers=ha).status_code == 403
+    client.post("/api/rooms/r2/consent", headers=ha, json={"keep": True})
+    snap = client.get("/api/rooms/r2", headers=ha).json()
+    assert not snap["keep_transcript"] and snap["consent_waiting_for"] == ["B"]
+    assert client.get("/api/rooms/r2/transcript.txt", headers=ha).status_code == 403
+    client.post("/api/rooms/r2/consent", headers=hb, json={"keep": True})
+    t = client.get("/api/rooms/r2/transcript.txt", headers=ha)
+    assert t.status_code == 200 and "hello" in t.text and "hi back" in t.text
+    client.post("/api/rooms/r2/clear", headers=hb)
+    assert client.get("/api/rooms/r2", headers=ha).json()["messages"] == []
 
 
-def test_rejects_unjoined_and_empty_uploads(client):
-    client.post("/api/rooms/r3/join", json={"name": "A", "role": "signer"})
-    r = client.post("/api/rooms/r3/translations", data={"participant_id": "nobody"},
-                    files={"video": ("x.webm", b"x" * 5000, "video/webm")})
-    assert r.status_code == 403
-    p = client.post("/api/rooms/r3/join", json={"name": "B", "role": "signer"}).json()["participant"]
-    r = client.post("/api/rooms/r3/translations", data={"participant_id": p["id"]},
-                    files={"video": ("x.webm", b"", "video/webm")})
+def test_upload_validation_and_one_job_at_a_time(client, sample_video):
+    p, h, _ = join(client, "r3", "B", "signer")
+    r = client.post("/api/rooms/r3/translations", headers=h, files={"video": ("x.webm", b"", "video/webm")})
     assert r.status_code == 400
+    r = client.post("/api/rooms/r3/translations", headers=h,
+                    files={"video": ("x.m3u8", b"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\nfile:///etc/passwd\n" * 50, "video/webm")})
+    assert r.status_code == 415
+    first = client.post("/api/rooms/r3/translations", headers=h, files={"video": ("c.webm", sample_video, "video/webm")})
+    assert first.status_code == 202
+    second = client.post("/api/rooms/r3/translations", headers=h, files={"video": ("c.webm", sample_video, "video/webm")})
+    assert second.status_code == 429
+    assert client.post(f"/api/jobs/{first.json()['id']}/cancel", headers=h).status_code == 200
+    # a typed message can't pretend to be signed
+    m = client.post("/api/rooms/r3/messages", headers=h, json={"text": "hi", "source": "asl_video"}).json()
+    assert m["source"] == "typed_text"
 
 
-def test_screenreader_reply_path(client):
-    s = client.post("/api/rooms/r4/join", json={"name": "S", "role": "signer"}).json()["participant"]
-    client.post("/api/rooms/r4/join", json={"name": "B", "role": "braille"})
-    assert client.post("/api/braille/reply-text", json={"text": "See you at 3."}).status_code == 200
-    msgs = client.get("/api/rooms/r4").json()["messages"]
+def test_screenreader_reply_and_empty_braille(client):
+    s, hs, _ = join(client, "r4", "S", "signer")
+    b, hb, _ = join(client, "r4", "B", "braille")
+    assert client.post("/api/braille/reply-text", headers=hb, json={"text": "See you at 3."}).status_code == 200
+    msgs = client.get("/api/rooms/r4", headers=hs).json()["messages"]
     assert msgs[-1]["text"] == "See you at 3." and msgs[-1]["source"] == "braille_keys"
+    assert client.post("/api/braille/reply-text", headers=hb, json={"text": "   "}).status_code in (400, 422)
+    # enter with nothing typed: nothing sent, helpful notice
+    snap = client.post("/api/braille/input", headers=hb, json={"type": "enter"}).json()
+    assert len(client.get("/api/rooms/r4", headers=hs).json()["messages"]) == 1
+
+
+def test_emoji_and_foreign_text_become_readable_braille(client):
+    s, hs, _ = join(client, "r5", "S", "hearing")
+    b, hb, _ = join(client, "r5", "B", "braille")
+    client.post("/api/rooms/r5/messages", headers=hs, json={"text": "See you 👍 at 日本 café"})
+    st = client.get("/api/braille", headers=hb).json()["station"]
+    assert all("\u2800" <= c <= "\u28ff" for c in st["current"]["cells"])
+    back = client.app.state.hub.translator.to_text(st["current"]["cells"])
+    assert "(thumbs up)" in back and "(non-English text)" in back and "café" in back
+
+
+def test_security_headers(client):
+    r = client.get("/")
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert client.get("/api/config").headers["cache-control"] == "no-store"
+
+
+def test_braille_station_cant_be_hijacked(client):
+    b, hb, tb = join(client, "r6", "Reader", "braille")
+    with client.websocket_connect(f"/ws/r6?token={tb}"):
+        r = client.post("/api/rooms/r7/join", json={"name": "Other", "role": "braille"})
+        assert r.status_code == 409 and "Reader" in r.json()["detail"]
+    # once the owner is gone, someone else can take it
+    assert client.post("/api/rooms/r7/join", json={"name": "Other", "role": "braille"}).status_code == 200

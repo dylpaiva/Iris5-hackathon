@@ -1,12 +1,13 @@
-// Deaf signer screen: camera capture -> Sign-Speak job -> review/correct -> send.
+// Signer screen (also used by typing participants): camera capture -> Sign-Speak job ->
+// review/correct -> send. Drafts are private until Send.
 import {
   api, qs, qsa, el, pill, params, connectSocket, announce, speak, signspeakPill, brailleStatus, LOGO,
 } from "/static/js/common.js";
-import { renderConversation } from "/static/js/conversation.js";
+import { renderConversation, setupPrivacy, setupLeave, rejoin } from "/static/js/conversation.js";
 
 qs("#brand").insertAdjacentHTML("afterbegin", LOGO);
 const { room: roomId, pid } = params();
-if (!pid) location.href = "/";
+if (!pid) location.replace("/");
 
 const cfg = await api("/api/config");
 qs("#ss-pill").replaceChildren(signspeakPill(cfg));
@@ -27,25 +28,35 @@ let pollTimer = null;
 let state = "idle";         // idle | countdown | recording | processing | review | error
 
 // ---------- join / rejoin ----------
-async function join() {
-  const saved = JSON.parse(localStorage.getItem("bridge.profile") || "{}");
-  const res = await api(`/api/rooms/${roomId}/join`, { method: "POST", json: { participant_id: pid, name: saved.name || "", role: "signer" } });
-  if (res.participant.id !== pid) {
-    // server restarted: our old id is gone; take the new one
-    history.replaceState(null, "", `/signer?room=${roomId}&pid=${res.participant.id}`);
-  }
-  me = res.participant;
-  room = res.room;
-  station = res.station;
-  stationPid = res.station_participant;
-  qs("#who").textContent = `${me.name} · ${me.input_label}`;
-  if (me.outputs.includes("large_print")) document.documentElement.style.fontSize = "137.5%";
-  render();
+let res;
+try {
+  res = await rejoin(roomId, pid, "signer", "/signer");
+} catch (err) {
+  document.body.prepend(el("p", { class: "banner bad", role: "alert" }, `Couldn't join: ${err.message} `, el("a", { href: "/" }, "Back to start")));
+  throw err;
 }
-await join();
+me = res.participant;
+room = res.room;
+station = res.station;
+stationPid = res.station_participant;
+qs("#who").textContent = `${me.name} · ${me.input_label}`;
+if (me.outputs.includes("large_print")) document.documentElement.classList.add("large-print");
+const signs = me.input === "asl_video";
+if (!signs) {
+  // Typing participant: no camera at all.
+  qs("#camera-card").hidden = true;
+  qs("#typed-card").open = true;
+  qs("#typed-summary").textContent = "Type your message";
+  qs("#ss-pill").hidden = true;
+}
 
-const sock = connectSocket(roomId, me.id, onEvent, (s) => {
-  qs("#conn-pill").replaceChildren(s === "open" ? pill("ok", "Live") : pill("bad", "Reconnecting…"));
+const renderPrivacy = setupPrivacy(roomId, () => room, () => me.id);
+setupLeave(roomId);
+render();
+
+connectSocket(roomId, onEvent, (s) => {
+  qs("#conn-pill").replaceChildren(
+    s === "open" ? pill("ok", "Live") : s === "expired" ? pill("bad", "Session expired. Rejoin from the start page") : pill("bad", "Reconnecting…"));
 });
 
 function onEvent(evt) {
@@ -66,26 +77,22 @@ function onEvent(evt) {
 // ---------- rendering ----------
 function render() {
   renderConversation(qs("#convo"), room, me.id);
-  qs("#keep").checked = !!room.keep_transcript;
-  const dl = qs("#download");
-  dl.setAttribute("aria-disabled", String(!room.keep_transcript));
-  dl.href = room.keep_transcript ? `/api/rooms/${roomId}/transcript.txt` : "#";
+  renderPrivacy();
   renderPartner();
 }
 
 function renderPartner() {
   const partner = room?.participants.find((p) => p.id === stationPid && p.id !== me.id);
-  const others = (room?.participants || []).filter((p) => p.id !== me.id);
+  const others = (room?.participants || []).filter((p) => p.id !== me.id && p.online);
   const bs = brailleStatus(station);
   const box = qs("#partner-detail");
   if (partner) {
     qs("#partner-pill").replaceChildren(pill(bs.kind, bs.text));
-    box.replaceChildren(
-      el("div", {},
-        el("strong", {}, `${partner.name} reads braille`),
-        el("p", {}, bs.hw
-          ? `Messages go to ${partner.name}'s ${bs.hw.label}${bs.hw.columns ? ` (${bs.hw.columns} cells)` : ""}.`
-          : `No physical braille display is connected, so ${partner.name}'s messages show on the on-screen simulator only.`)));
+    let line;
+    if (bs.hw && bs.hw.extra?.virtual) line = `Messages go to ${partner.name}'s ${bs.hw.label}, a software display for testing.`;
+    else if (bs.hw) line = `Messages go to ${partner.name}'s ${bs.hw.label}${bs.hw.columns ? ` (${bs.hw.columns} cells)` : ""}.`;
+    else line = `No physical braille display is connected, so messages to ${partner.name} show on the on-screen simulator only.`;
+    box.replaceChildren(el("div", {}, el("strong", {}, `${partner.name} reads braille${partner.online ? "" : " (offline)"}`), el("p", {}, line)));
     const composing = station && station.mode === "compose" && station.compose_cells;
     qs("#typing").textContent = composing ? `${partner.name} is writing in braille…` : "";
   } else {
@@ -111,17 +118,23 @@ function setState(s) {
   const rec = qs("#record");
   rec.setAttribute("aria-pressed", String(s === "recording"));
   rec.textContent = s === "recording" ? "Stop and translate" : s === "countdown" ? "Starting…" : "Start signing";
-  rec.disabled = !stream || s === "processing" || s === "countdown";
+  rec.disabled = !stream || s === "processing" || s === "countdown" || s === "review";
   qs("#cancel").hidden = !(s === "processing" || s === "countdown" || s === "recording");
   qs("#review").hidden = s !== "review";
   qs("#error-card").hidden = s !== "error";
   qs("#rec-badge").hidden = s !== "recording";
+  qs("#cam-off").hidden = !stream || s === "recording" || s === "countdown";
 }
 
 // ---------- camera ----------
 qs("#enable-cam").addEventListener("click", enableCamera);
 async function enableCamera() {
   const overlayText = qs("#overlay-text");
+  if (!navigator.mediaDevices?.getUserMedia) {
+    overlayText.textContent = window.isSecureContext ? "This browser can't use a camera." :
+      "Cameras only work on https:// or localhost. Start BRIDGE with --https (see README) or open it on this computer.";
+    return;
+  }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: "user" }, audio: false });
     qs("#preview").srcObject = stream;
@@ -132,16 +145,26 @@ async function enableCamera() {
     setSteps("record");
     qs("#record").focus();
   } catch (err) {
-    const insecure = !window.isSecureContext;
-    overlayText.textContent = insecure
-      ? "Cameras only work on https:// or localhost. Start BRIDGE with --https (see README) or open it on this computer."
-      : err.name === "NotAllowedError" ? "Camera permission was blocked. Allow it in the browser's address bar, then try again."
+    overlayText.textContent =
+      err.name === "NotAllowedError" ? "Camera permission was blocked. Allow it in the browser's address bar, then try again."
       : err.name === "NotFoundError" ? "No camera was found. Plug one in, or type your message instead."
+      : err.name === "NotReadableError" ? "Another app is using the camera. Close it and try again."
       : `Couldn't start the camera (${err.name}).`;
     qs("#cam-status").textContent = "Camera off";
   }
 }
-if (navigator.permissions) {
+function disableCamera() {
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+  qs("#preview").srcObject = null;
+  qs("#overlay-text").textContent = "Camera is off.";
+  qs("#enable-cam").hidden = false;
+  qs("#overlay").hidden = false;
+  qs("#cam-status").textContent = "Camera off";
+  setState(state === "review" ? "review" : "idle");
+}
+qs("#cam-off").addEventListener("click", disableCamera);
+if (signs && navigator.permissions) {
   navigator.permissions.query({ name: "camera" }).then((p) => { if (p.state === "granted") enableCamera(); }).catch(() => {});
 }
 
@@ -153,24 +176,27 @@ function pickMime() {
 // ---------- recording ----------
 qs("#record").addEventListener("click", toggleRecord);
 document.addEventListener("keydown", (e) => {
-  if (e.altKey && (e.key === "r" || e.key === "R")) { e.preventDefault(); toggleRecord(); }
+  if (signs && e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyR") { e.preventDefault(); toggleRecord(); }
 });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function toggleRecord() {
   if (!stream) return;
   if (state === "recording") return stopRecording();
-  if (state === "processing" || state === "countdown") return;
+  if (state === "processing" || state === "countdown" || state === "review") return;
   if (qs("#countdown").checked) {
     setState("countdown");
     const ov = qs("#overlay");
+    qs("#enable-cam").hidden = true;
     ov.hidden = false;
     for (const n of [3, 2, 1]) {
-      if (state !== "countdown") { ov.hidden = true; return; }
+      if (state !== "countdown") break;
       qs("#overlay-text").replaceChildren(el("span", { class: "countdown" }, String(n)));
-      qs("#enable-cam").hidden = true;
-      await new Promise((r) => setTimeout(r, 800));
+      await sleep(800);
     }
     ov.hidden = true;
+    qs("#overlay-text").textContent = "";
     if (state !== "countdown") return;
   }
   startRecording();
@@ -182,7 +208,7 @@ function startRecording() {
   try {
     recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 2_500_000 } : undefined);
   } catch (err) {
-    return showError(`This browser can't record video (${err.message}).`);
+    return showError(`This browser can't record video (${err.message}).`, "record");
   }
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   recorder.onstop = onRecorded;
@@ -190,12 +216,13 @@ function startRecording() {
   recStart = Date.now();
   setState("recording");
   setSteps("record");
-  qs("#job-status").textContent = "Recording. Sign your message, then press Stop.";
+  const auto = Number(qs("#autostop").value);
+  qs("#job-status").textContent = auto ? `Recording. It stops by itself after ${auto} seconds, or press Stop.` : "Recording. Press Stop when you're done.";
   recTimer = setInterval(() => {
     const s = Math.floor((Date.now() - recStart) / 1000);
-    qs("#rec-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    const left = auto ? ` · ${Math.max(0, auto - s)} s left` : "";
+    qs("#rec-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${left}`;
   }, 250);
-  const auto = Number(qs("#autostop").value);
   if (auto) autoStopTimer = setTimeout(stopRecording, auto * 1000);
 }
 
@@ -206,24 +233,24 @@ function stopRecording() {
 }
 
 async function onRecorded() {
-  if (state === "idle") return; // cancelled
+  if (state !== "recording") { chunks = []; return; } // cancelled
   const type = recorder.mimeType || "video/webm";
   const blob = new Blob(chunks, { type });
   chunks = [];
   const seconds = (Date.now() - recStart) / 1000;
-  if (seconds < 0.8 || blob.size < 2000) return showError("That recording was too short. Hold Start for the whole message.", "record");
+  if (seconds < 0.8 || blob.size < 2000) return showError("That recording was too short. Keep recording for the whole message.", "record");
   setState("processing");
   setSteps("upload");
   qs("#job-status").textContent = `Uploading ${(blob.size / 1e6).toFixed(1)} MB…`;
   const form = new FormData();
-  form.append("participant_id", me.id);
   form.append("video", blob, type.includes("mp4") ? "message.mp4" : "message.webm");
   try {
     currentJob = await api(`/api/rooms/${roomId}/translations`, { method: "POST", form });
     onJob(currentJob);
+    clearInterval(pollTimer);
     pollTimer = setInterval(async () => {
       if (!currentJob) return clearInterval(pollTimer);
-      try { onJob(await api(`/api/jobs/${currentJob.id}`)); } catch { /* job consumed or gone */ }
+      try { onJob(await api(`/api/jobs/${currentJob.id}`)); } catch { /* consumed or gone */ }
     }, 2500);
   } catch (err) {
     showError(err.message, "upload");
@@ -239,11 +266,12 @@ const STATUS_TEXT = {
 
 function onJob(job) {
   if (!currentJob || job.id !== currentJob.id) return;
+  if (state === "review" || state === "error") return; // already handled (WebSocket and polling both report)
   currentJob = job;
   if (STATUS_TEXT[job.status]) {
     setSteps(job.status === "transcoding" || job.status === "uploading" ? "upload" : "translate");
     qs("#job-status").replaceChildren(pill("busy", STATUS_TEXT[job.status]),
-      job.mode === "mock" ? el("span", { class: "tag mock", style: "margin-left:.5rem" }, "MOCK") : "");
+      job.mode === "mock" ? el("span", { class: "tag mock ml-4" }, "MOCK") : "");
     return;
   }
   clearInterval(pollTimer);
@@ -261,6 +289,7 @@ function showReview(job) {
     ? el("span", {}, "Original machine translation (kept for reference): ", el("q", {}, job.text))
     : el("span", {}, "Sign-Speak returned no text. Type what you signed, or sign it again."));
   const tags = [pill(job.mode === "mock" ? "warn" : "ok", job.mode === "mock" ? "MOCK translation" : `IRIS 5 · ${job.model}`)];
+  if (typeof job.assessment?.min_confidence === "number") tags.push(el("span", { class: "small muted" }, `confidence ${Math.round(job.assessment.min_confidence * 100)}%`));
   if (job.video_seconds) tags.push(el("span", { class: "small muted" }, `${job.video_seconds.toFixed(1)} s of video`));
   qs("#review-tags").replaceChildren(...tags);
   const unc = job.assessment?.uncertain;
@@ -284,26 +313,35 @@ function showError(msg, step) {
 function reset() {
   currentJob = null;
   clearInterval(pollTimer);
-  setState(stream ? "idle" : "idle");
+  setState("idle");
   setSteps("record");
+}
+
+async function dropJob() {
+  // Cancels a running translation or throws away an unsent draft on the server.
+  if (currentJob) { try { await api(`/api/jobs/${currentJob.id}/cancel`, { method: "POST" }); } catch { /* gone */ } }
 }
 
 qs("#cancel").addEventListener("click", async () => {
   const prev = state;
   setState("idle");
   if (prev === "recording") { clearInterval(recTimer); clearTimeout(autoStopTimer); recorder?.stop(); }
-  if (currentJob) { try { await api(`/api/jobs/${currentJob.id}/cancel`, { method: "POST" }); } catch { /* ignore */ } }
+  await dropJob();
   reset();
   qs("#job-status").textContent = "Cancelled. Nothing was sent.";
+  qs("#record").focus();
 });
 
 // ---------- send ----------
 async function sendDraft() {
   const text = qs("#draft").value.trim();
-  if (!text) { qs("#draft").focus(); return; }
+  if (!text) { announce("The message is empty.", true); qs("#draft").focus(); return; }
   qs("#send").disabled = true;
   try {
-    await api(`/api/rooms/${roomId}/messages`, { method: "POST", json: { participant_id: me.id, text, job_id: currentJob.id, share_correction: qs("#share-correction").checked } });
+    await api(`/api/rooms/${roomId}/messages`, {
+      method: "POST",
+      json: { text, job_id: currentJob.id, share_correction: qs("#share-correction").checked },
+    });
     announce("Sent.");
     reset();
     qs("#job-status").textContent = "Sent.";
@@ -316,8 +354,13 @@ async function sendDraft() {
 }
 qs("#send").addEventListener("click", sendDraft);
 qs("#draft").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendDraft(); } });
-qs("#rerecord").addEventListener("click", () => { reset(); toggleRecord(); });
-qs("#discard").addEventListener("click", () => { reset(); qs("#job-status").textContent = "Discarded. Nothing was sent."; qs("#record").focus(); });
+qs("#rerecord").addEventListener("click", async () => { await dropJob(); reset(); toggleRecord(); });
+qs("#discard").addEventListener("click", async () => {
+  await dropJob();
+  reset();
+  qs("#job-status").textContent = "Discarded. Nothing was sent.";
+  qs("#record").focus();
+});
 qs("#retry").addEventListener("click", () => { reset(); qs("#record").focus(); });
 qs("#type-instead").addEventListener("click", () => { reset(); qs("#typed-card").open = true; qs("#typed").focus(); });
 
@@ -325,27 +368,16 @@ qs("#typed-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = qs("#typed").value.trim();
   if (!text) return;
-  await api(`/api/rooms/${roomId}/messages`, { method: "POST", json: { participant_id: me.id, text, source: "typed_text" } });
-  qs("#typed").value = "";
+  try {
+    await api(`/api/rooms/${roomId}/messages`, { method: "POST", json: { text, source: "typed_text" } });
+    qs("#typed").value = "";
+  } catch (err) {
+    announce(`Couldn't send: ${err.message}`, true);
+  }
 });
 qs("#typed").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); qs("#typed-form").requestSubmit(); } });
 
-// ---------- privacy ----------
-qs("#keep").addEventListener("change", (e) => api(`/api/rooms/${roomId}/retention`, { method: "POST", json: { keep: e.target.checked } }));
-qs("#download").addEventListener("click", (e) => { if (!room.keep_transcript) { e.preventDefault(); announce("Turn on Keep transcript first."); } });
-let clearArmed = false;
-qs("#clear").addEventListener("click", async (e) => {
-  if (!clearArmed) {
-    clearArmed = true;
-    e.target.textContent = "Press again to clear for everyone";
-    setTimeout(() => { clearArmed = false; e.target.textContent = "Clear conversation"; }, 4000);
-    return;
-  }
-  clearArmed = false;
-  e.target.textContent = "Clear conversation";
-  await api(`/api/rooms/${roomId}/clear`, { method: "POST" });
-  announce("Conversation cleared.");
-});
+window.addEventListener("pagehide", () => stream?.getTracks().forEach((t) => t.stop()));
 
 setState("idle");
 setSteps("record");

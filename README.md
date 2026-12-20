@@ -89,18 +89,22 @@ SIGN_SPEAK_API_KEY=s8k_sk_... .venv/bin/python scripts/live_smoke.py clip.mp4   
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest                                  # 43 tests, includes a live BRLTTY daemon
+.venv/bin/python -m pytest                                  # 49 tests, includes a live BRLTTY daemon
 .venv/bin/python scripts/e2e_browser.py http://127.0.0.1:8000   # two Chrome windows, full conversation
 npm i --prefix /tmp/axe axe-core@4 && .venv/bin/python scripts/a11y_check.py http://127.0.0.1:8000 /tmp/axe/node_modules/axe-core/axe.min.js
 ```
 
-## Privacy
+## Privacy and security
 
-* Video lives in server memory only while it's being converted and uploaded, then it's dropped. Temporary files are deleted as soon as ffmpeg finishes.
-* Conversations are in memory only. **Clear conversation** wipes the room, and stopping the server wipes everything.
-* Transcripts can be downloaded only after someone turns on **Keep transcript**, which everyone in the room can see.
-* Sign-Speak keeps translation results for up to 30 days on its side (per its docs).
-* The Sign-Speak secret key stays on the server. The browser never sees it (`/api/config` only says whether one is set).
+* **Video:** held in server memory while it's converted and uploaded, then dropped. Large uploads are briefly spooled to a temp file by the web framework; BRIDGE closes (deletes) it right after reading, and ffmpeg's temp files are deleted as soon as it finishes. Audio is stripped before anything leaves the machine.
+* **Conversations:** in memory only. **Clear conversation** wipes the room for everyone, **Leave** removes you, and stopping the server wipes everything. Idle empty rooms are deleted after 12 hours; unsent drafts after 15 minutes.
+* **Transcripts:** downloadable only after **everyone** in the conversation ticks "I agree to keeping a transcript". One person can't decide for the others.
+* **Drafts are private:** a translation is only visible to the signer until they press Send.
+* **Sign-Speak:** keeps translation results for up to 30 days on its side (per its docs). Participant names are sent as a `hint` to help with fingerspelled names. Corrections are sent to Sign-Speak only if the signer ticks the opt-in box.
+* **Access:** joining gives each browser tab a secret token (kept in `sessionStorage`, never in a URL). Every API call and the WebSocket need it, so knowing a room code or someone's id isn't enough to read or post. Braille controls only work for the braille participant. The token header also blocks cross-site request forgery.
+* **Hardening:** strict Content-Security-Policy (no inline scripts or styles, no third-party hosts; the font is self-hosted), uploads must be real MP4/WebM, and ffmpeg is pinned to that demuxer with local-file I/O only.
+* **Secrets:** the Sign-Speak key stays on the server; `/api/config` only says whether one is set.
+* **Still a prototype:** run it on a trusted network. Room codes aren't passwords, and there are no user accounts. See [docs/AUDIT.md](docs/AUDIT.md).
 
 ## Not a replacement for interpreters
 

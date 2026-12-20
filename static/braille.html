@@ -4,8 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BRIDGE · Braille</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
@@ -17,6 +15,7 @@
     <span class="spacer"></span>
     <span id="hw-pill"></span>
     <span id="conn-pill"></span>
+    <button class="btn btn-secondary" id="leave" type="button">Leave</button>
   </header>
 
   <main id="main" class="grid grid-braille">
@@ -28,7 +27,7 @@
           <h2 id="latest-h">Latest message</h2>
           <span class="small muted" id="latest-meta"></span>
         </div>
-        <p id="latest" class="text" style="font-size:1.35rem; margin:0" aria-live="assertive" aria-atomic="true">No messages yet.</p>
+        <p id="latest" class="text latest-text" aria-live="assertive" aria-atomic="true">No messages yet.</p>
       </div>
 
       <!-- Display (mirror or simulator) -->
@@ -37,7 +36,7 @@
           <h2 id="display-h">Braille display</h2>
           <span id="display-kind"></span>
         </div>
-        <div id="sim-banner" class="banner sim small" hidden style="margin-bottom:.8rem">
+        <div id="sim-banner" class="banner sim small mb-8" hidden>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>
           <div><strong>Simulator, not hardware.</strong><p>No physical braille display is connected. This on-screen display shows exactly what would be sent to one.</p></div>
         </div>
@@ -56,7 +55,7 @@
             <button class="btn btn-icon" type="button" data-ev="top" title="Newest message">Newest</button>
           </div>
         </div>
-        <p class="small muted" id="dots-readout" style="margin:.6rem 0 0"></p>
+        <p class="small muted mt-6 mb-0" id="dots-readout"></p>
       </div>
 
       <!-- Perkins-style input -->
@@ -64,7 +63,7 @@
         <div class="card-head">
           <h2 id="perkins-h">Reply in braille</h2>
           <label class="small" for="table">Braille code
-            <select class="field" id="table" style="width:auto; margin-left:.4rem"></select>
+            <select class="field w-auto ml-4" id="table"></select>
           </label>
         </div>
         <p class="small muted">Type on your braille display's keys, or click the box below and use a computer keyboard as a Perkins brailler:
@@ -89,19 +88,19 @@
           <div class="compose-cells" id="compose-cells" aria-hidden="true"></div>
           <div class="compose-preview" id="compose-text" aria-live="polite"></div>
         </div>
-        <div class="row" style="margin-top:.8rem">
+        <div class="row mt-8">
           <button class="btn btn-primary" id="send-braille" type="button">Send reply</button>
           <button class="btn btn-secondary" id="discard-braille" type="button">Discard</button>
-          <span class="small muted" id="compose-status"></span>
+          <span class="small muted" id="compose-status" role="status"></span>
         </div>
       </div>
 
       <!-- Screen-reader reply -->
       <details class="card" id="sr-card">
         <summary>Reply with a screen reader (NVDA, JAWS, VoiceOver)</summary>
-        <p class="small muted" style="margin-top:.6rem">If your screen reader drives your braille display, type here with its braille input. The screen reader
+        <p class="small muted mt-6">If your screen reader drives your braille display, type here with its braille input. The screen reader
           back-translates for you. Press Enter to send.</p>
-        <form id="reply-form" class="stack" style="gap:.6rem">
+        <form id="reply-form" class="stack gap-6">
           <label class="lbl" for="reply">Your reply</label>
           <textarea class="field" id="reply" rows="2"></textarea>
           <div class="row end"><button class="btn btn-primary" type="submit">Send</button></div>
@@ -113,14 +112,23 @@
       <div class="card" aria-labelledby="dev-h">
         <h2 id="dev-h">Braille devices</h2>
         <ul class="devices" id="devices"></ul>
-        <dl class="kv" style="margin-top:.8rem" id="engine"></dl>
+        <dl class="kv mt-8" id="engine"></dl>
       </div>
       <div class="card">
         <div class="card-head">
           <h2>Conversation</h2>
-          <label class="checks small"><input type="checkbox" id="speak"> Speak new messages</label>
+          <label class="check small"><input type="checkbox" id="speak"> Speak new messages</label>
         </div>
         <ol class="convo" id="convo"></ol>
+      </div>
+      <div class="card">
+        <h2>Privacy</h2>
+        <label class="check"><input type="checkbox" id="keep" aria-describedby="consent-status"> I agree to keeping a transcript of this conversation</label>
+        <p class="small muted mt-5" id="consent-status" aria-live="polite"></p>
+        <div class="row mt-6">
+          <button class="btn btn-secondary" id="download" type="button" disabled>Download transcript</button>
+          <button class="btn btn-danger" id="clear" type="button">Clear conversation</button>
+        </div>
       </div>
     </section>
   </main>

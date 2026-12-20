@@ -13,6 +13,7 @@ wipes it.
 
 from __future__ import annotations
 
+import secrets
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -47,9 +48,13 @@ class Participant:
     outputs: list[str]
     joined_at: float = field(default_factory=time.time)
     online: bool = False
+    consent_transcript: bool = False
+    # Secret proving "I am this participant". Never included in public().
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(24), repr=False)
 
     def public(self) -> dict:
         d = asdict(self)
+        d.pop("token", None)
         d["input_label"] = INPUTS.get(self.input, {}).get("label", self.input)
         d["output_labels"] = [OUTPUTS.get(o, {}).get("label", o) for o in self.outputs]
         return d
@@ -79,8 +84,19 @@ class Room:
     id: str
     participants: dict[str, Participant] = field(default_factory=dict)
     messages: list[Message] = field(default_factory=list)
-    keep_transcript: bool = False
     created_at: float = field(default_factory=time.time)
+    last_activity: float = field(default_factory=time.time)
+
+    # A transcript may be downloaded only when every person who is here, or who has
+    # said anything in this conversation, has agreed. One person can't decide for others.
+    def consent_required_from(self) -> list[Participant]:
+        authors = {m.author_id for m in self.messages}
+        return [p for p in self.participants.values() if p.online or p.id in authors]
+
+    @property
+    def keep_transcript(self) -> bool:
+        req = self.consent_required_from()
+        return bool(req) and all(p.consent_transcript for p in req)
 
     def add_participant(self, name: str, role: str, input_: str | None = None,
                         outputs: list[str] | None = None, pid: str | None = None) -> Participant:
@@ -105,6 +121,7 @@ class Room:
             translation=translation, braille_cells=braille_cells,
         )
         self.messages.append(m)
+        self.last_activity = time.time()
         return m
 
     def clear(self) -> None:
@@ -116,6 +133,7 @@ class Room:
             "participants": [p.public() for p in self.participants.values()],
             "messages": [m.public() for m in self.messages],
             "keep_transcript": self.keep_transcript,
+            "consent_waiting_for": [p.name for p in self.consent_required_from() if not p.consent_transcript],
         }
 
     def transcript_text(self) -> str:

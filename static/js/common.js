@@ -8,8 +8,19 @@ export function params() {
   return { room: (p.get("room") || "demo").toLowerCase(), pid: p.get("pid") || "" };
 }
 
+// The participant token proves who we are to the server. It lives in sessionStorage
+// (this tab only) and is never put in a URL.
+export function session() {
+  try { return JSON.parse(sessionStorage.getItem("bridge.session") || "{}"); } catch { return {}; }
+}
+export function saveSession(room, participant, token) {
+  sessionStorage.setItem("bridge.session", JSON.stringify({ room, pid: participant.id, token }));
+}
+
 export async function api(path, { method = "GET", json, form } = {}) {
   const opts = { method, headers: {} };
+  const { token } = session();
+  if (token) opts.headers["X-Bridge-Token"] = token;
   if (json !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(json);
@@ -29,14 +40,15 @@ export async function api(path, { method = "GET", json, form } = {}) {
 }
 
 /** WebSocket with automatic reconnect. onEvent(evt) gets every server message. */
-export function connectSocket(room, pid, onEvent, onState) {
+export function connectSocket(room, onEvent, onState) {
   let ws, timer, closed = false, tries = 0;
   const open = () => {
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(room)}?participant_id=${encodeURIComponent(pid)}`);
+    ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(room)}?token=${encodeURIComponent(session().token || "")}`);
     ws.onopen = () => { tries = 0; onState && onState("open"); };
     ws.onmessage = (e) => { try { onEvent(JSON.parse(e.data)); } catch (err) { console.error(err); } };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
+      if (e.code === 4401) { closed = true; onState && onState("expired"); return; }
       onState && onState("closed");
       if (!closed) timer = setTimeout(open, Math.min(5000, 500 * 2 ** tries++));
     };
@@ -94,10 +106,10 @@ export function speak(text) {
 
 export const SOURCE_LABEL = { asl_video: "Signed (ASL)", braille_keys: "Braille keyboard", typed_text: "Typed" };
 
-/** Summarise the braille station's hardware state for a status pill. */
+/** Summarise braille hardware state for a status pill. Accepts a station snapshot or a device list. */
 export function brailleStatus(station) {
   if (!station) return { kind: "idle", text: "Braille: unknown", detail: "" };
-  const devs = station.devices || [];
+  const devs = Array.isArray(station) ? station : station.devices || [];
   const hw = devs.find((d) => d.kind !== "simulator" && d.connected);
   if (hw) {
     const size = hw.columns ? ` · ${hw.columns} cells` : "";

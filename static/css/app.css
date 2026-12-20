@@ -1,7 +1,17 @@
 /* BRIDGE — calm, high-contrast, product UI.
-   Type: Atkinson Hyperlegible (designed by the Braille Institute for low-vision readers),
+   Type: Atkinson Hyperlegible (designed by the Braille Institute for low-vision readers), self-hosted
+   so no visitor data goes to a font CDN,
    falling back to the system UI font. Status never relies on colour alone: every state
    has an icon shape and a word. */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("/static/fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("/static/fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2");
+}
 
 :root {
   --bg: #f6f4ef;
@@ -291,3 +301,16 @@ details summary { cursor: pointer; font-weight: 700; }
 .kv dt { color: var(--ink-2); }
 .kv dd { margin: 0; }
 footer.page { padding: 1rem 1.25rem 2rem; max-width: 1360px; margin: 0 auto; color: var(--ink-2); font-size: .85rem; }
+
+/* ---------- small utilities (no inline styles: the CSP forbids them) ---------- */
+.mt-5 { margin-top: .5rem; } .mt-6 { margin-top: .6rem; } .mt-8 { margin-top: .8rem; }
+.mt-10 { margin-top: 1rem; } .mt-12 { margin-top: 1.25rem; } .mb-0 { margin-bottom: 0; } .mb-8 { margin-bottom: .8rem; }
+.ml-4 { margin-left: .4rem; } .gap-6 { gap: .6rem; } .grow { flex: 1; }
+select.field.w-auto, .w-auto { width: auto; }
+.cols-2 { grid-template-columns: 1fr 1fr; }
+.cols-join { grid-template-columns: 1fr 1fr auto; align-items: end; }
+@media (max-width: 720px) { .cols-2, .cols-join { grid-template-columns: 1fr; } }
+.latest-text { font-size: 1.35rem; margin: 0; }
+html.large-print { font-size: 137.5%; }
+label.check { display: inline-flex; gap: .5rem; align-items: flex-start; }
+label.check input { width: 1.1rem; height: 1.1rem; margin-top: .2rem; flex: none; accent-color: var(--accent); }

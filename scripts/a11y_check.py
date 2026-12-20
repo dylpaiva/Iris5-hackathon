@@ -17,18 +17,23 @@ AXE = open(sys.argv[2]).read()
 def join(role, name):
     req = urllib.request.Request(f"{BASE}/api/rooms/a11y/join", data=json.dumps({"name": name, "role": role}).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
-    return json.load(urllib.request.urlopen(req))["participant"]["id"]
+    d = json.load(urllib.request.urlopen(req))
+    return d["participant"]["id"], d["token"]
 
 
-pages = {"home": "/", "signer": f"/signer?room=a11y&pid={join('signer', 'Axe Signer')}",
-         "braille": f"/braille?room=a11y&pid={join('braille', 'Axe Reader')}"}
+sig_id, sig_tok = join("signer", "Axe Signer")
+brl_id, brl_tok = join("braille", "Axe Reader")
+pages = {"home": ("/", None), "signer": (f"/signer?room=a11y&pid={sig_id}", (sig_id, sig_tok)),
+         "braille": (f"/braille?room=a11y&pid={brl_id}", (brl_id, brl_tok))}
 total = 0
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
     for scheme in ("light", "dark"):
-        ctx = b.new_context(color_scheme=scheme, permissions=["camera"])
-        for name, path in pages.items():
+        ctx = b.new_context(color_scheme=scheme, permissions=["camera"], bypass_csp=True)  # to inject axe
+        for name, (path, sess) in pages.items():
             pg = ctx.new_page()
+            if sess:
+                pg.add_init_script(f"sessionStorage.setItem('bridge.session', JSON.stringify({{room: 'a11y', pid: '{sess[0]}', token: '{sess[1]}'}}))")
             pg.goto(BASE + path)
             pg.wait_for_timeout(1500)
             pg.add_script_tag(content=AXE)

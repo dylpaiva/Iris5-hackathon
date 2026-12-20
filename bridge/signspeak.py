@@ -35,7 +35,7 @@ import httpx
 log = logging.getLogger(__name__)
 
 FINAL_STATUSES = {"completed", "failed", "canceled"}
-BASE64_LIMIT = 95 * 1024 * 1024  # docs: 100 MB decoded; keep headroom
+BASE64_LIMIT = 20 * 1024 * 1024  # docs: inline base64 is for "small inputs only"; bigger goes via /files
 
 
 class SignSpeakError(Exception):
@@ -66,7 +66,7 @@ class SignSpeakError(Exception):
             "network_error": "Couldn't reach Sign-Speak. Check the internet connection.",
             "timeout": "Translation took too long and was stopped.",
         }
-        return friendly.get(self.code, str(self))
+        return friendly.get(self.code) or str(self) or "Sign-Speak returned an error."
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +93,7 @@ class LiveSignSpeak:
         self._client = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}", "User-Agent": "BRIDGE-prototype/0.1"},
-            timeout=httpx.Timeout(60.0, connect=10.0),
+            timeout=httpx.Timeout(60.0, connect=10.0, write=300.0),
             transport=transport,
         )
         self._max_retries = max_retries
