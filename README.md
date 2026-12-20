@@ -21,7 +21,7 @@ BRIDGE is a prototype for the Sign-Speak IRIS 5 Accessibility Hackathon.
 |---|---|---|
 | Camera capture (MediaRecorder, MP4 or WebM) | ✅ Working | Real Chrome with a fake camera device, `scripts/e2e_browser.py` |
 | Video normalisation (ffmpeg → H.264 MP4, audio stripped, temp files deleted) | ✅ Working | `tests/test_api.py` |
-| Sign-Speak IRIS 5 client: create job, poll, cancel, retries, error mapping | ✅ Built to the published docs, ⚠️ **not yet run against the live API** | Contract tests with mocked HTTP (`tests/test_signspeak.py`). The build machine couldn't reach `api.sign-speak.com` and had no key. |
+| Sign-Speak IRIS 5 client: create job (with `hint` = participant names), poll, cancel, retries, error mapping, opt-in `/feedback` corrections | ✅ Request/response shapes checked against Sign-Speak's OpenAPI spec; live server reached and its auth errors handled. ⚠️ **No real translation run yet (needs your key)** | `tests/test_signspeak.py`; `scripts/live_smoke.py` against api.sign-speak.com returned the expected `401 invalid_api_key` |
 | Mock translation mode | ✅ Working, labelled **MOCK** everywhere it appears | Same job lifecycle as the real API |
 | Review and correct before sending; original kept; uncertainty warnings | ✅ Working | Browser e2e + API tests |
 | English ⇄ braille (liblouis 3.29, UEB Grade 1 and 2, EBAE, 8-dot computer braille) | ✅ Working | Round-trip tests: capitals, numbers, times, phone numbers, punctuation |
@@ -78,11 +78,18 @@ scripts/make_cert.sh                            # self-signed cert for this mach
 
 **Windows:** the app runs (mock mode, simulator, NVDA adapter), but liblouis needs extra setup there. The fastest path to a working demo on Windows is WSL2 plus `usbipd-win` to pass the display through, or a Raspberry Pi. Both are covered in [docs/HARDWARE.md](docs/HARDWARE.md).
 
+## Check the live Sign-Speak API with your key
+
+```bash
+SIGN_SPEAK_API_KEY=s8k_sk_... .venv/bin/python scripts/live_smoke.py                # lists models, uses no credit
+SIGN_SPEAK_API_KEY=s8k_sk_... .venv/bin/python scripts/live_smoke.py clip.mp4       # translates one clip
+```
+
 ## Tests
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest                                  # 41 tests, includes a live BRLTTY daemon
+.venv/bin/python -m pytest                                  # 43 tests, includes a live BRLTTY daemon
 .venv/bin/python scripts/e2e_browser.py http://127.0.0.1:8000   # two Chrome windows, full conversation
 npm i --prefix /tmp/axe axe-core@4 && .venv/bin/python scripts/a11y_check.py http://127.0.0.1:8000 /tmp/axe/node_modules/axe-core/axe.min.js
 ```

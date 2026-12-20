@@ -27,7 +27,8 @@ async def test_create_uses_base64_input_and_idempotency_key():
         ("POST", "/v1/sign/translations", httpx.Response(202, json={"id": "slrtx_1", "object": "sign.translation", "status": "queued"})),
     ])
     c = LiveSignSpeak("s8k_sk_test", "https://api.sign-speak.com/v1", transport=transport)
-    job = await c.create(b"\x00\x00\x00\x18ftypmp42" + b"x" * 100, "video/mp4", "iris.5.glance", "idem-1")
+    job = await c.create(b"\x00\x00\x00\x18ftypmp42" + b"x" * 100, "video/mp4", "iris.5.glance", "idem-1",
+                         hint="Participants: Dylan, Sam")
     assert job["id"] == "slrtx_1"
     req = calls[0]
     assert req.headers["authorization"] == "Bearer s8k_sk_test"
@@ -36,6 +37,8 @@ async def test_create_uses_base64_input_and_idempotency_key():
     assert body["model"] == "iris.5.glance"
     assert body["input"]["mime_type"] == "video/mp4"
     assert base64.b64decode(body["input"]["data"]).startswith(b"\x00\x00\x00\x18ftyp")
+    assert body["hint"] == "Participants: Dylan, Sam"
+    assert set(body["input"]) == {"data", "mime_type"}  # schema: additionalProperties false
     await c.aclose()
 
 
@@ -104,9 +107,27 @@ async def test_mock_follows_same_lifecycle():
 
 def test_assess_flags_uncertainty():
     assert assess({"text": "", "segments": []}, 4)["uncertain"]
-    low = assess({"text": "hello there", "segments": [{"text": "hello there", "confidence": 0.4}]}, 2)
+    low = assess({"text": "hello there", "confidence": 0.4, "segments": [{"id": "s", "text": "hello there"}]}, 2)
     assert low["uncertain"] and low["min_confidence"] == 0.4
     sparse = assess({"text": "hi", "segments": []}, 20)
     assert sparse["uncertain"]
     ok = assess({"text": "Hi! Nice to meet you.", "segments": [{"text": "x"}]}, 3)
     assert not ok["uncertain"]
+
+
+def test_assess_reads_request_level_confidence():
+    # Real API shape: one top-level confidence, segments carry id/start/end/text only
+    job = {"text": "Hi! Nice to meet you.", "confidence": 0.41,
+           "segments": [{"id": "seg_1", "start": 0, "end": 1.2, "text": "Hi! Nice to meet you."}]}
+    a = assess(job, 3)
+    assert a["uncertain"] and a["min_confidence"] == 0.41
+
+
+async def test_feedback_body():
+    transport, calls = make_api([
+        ("POST", "/v1/feedback", httpx.Response(200, json={"id": "fb_1", "object": "feedback", "segment_id": "seg_1", "created_at": 1})),
+    ])
+    c = LiveSignSpeak("s8k_sk_test", transport=transport)
+    await c.feedback("seg_1", "bad", "Hi, how are you?")
+    assert json.loads(calls[0].content) == {"segment_id": "seg_1", "rating": "bad", "correction": "Hi, how are you?"}
+    await c.aclose()

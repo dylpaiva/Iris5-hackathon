@@ -303,7 +303,7 @@ async function sendDraft() {
   if (!text) { qs("#draft").focus(); return; }
   qs("#send").disabled = true;
   try {
-    await api(`/api/rooms/${roomId}/messages`, { method: "POST", json: { participant_id: me.id, text, job_id: currentJob.id } });
+    await api(`/api/rooms/${roomId}/messages`, { method: "POST", json: { participant_id: me.id, text, job_id: currentJob.id, share_correction: qs("#share-correction").checked } });
     announce("Sent.");
     reset();
     qs("#job-status").textContent = "Sent.";

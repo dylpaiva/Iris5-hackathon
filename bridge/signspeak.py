@@ -75,7 +75,9 @@ class SignSpeakError(Exception):
 class TranslationBackend(Protocol):
     mode: str
 
-    async def create(self, video: bytes, mime_type: str, model: str, idempotency_key: str) -> dict: ...
+    async def create(self, video: bytes, mime_type: str, model: str, idempotency_key: str,
+                     hint: str | None = None) -> dict: ...
+    async def feedback(self, segment_id: str, rating: str, correction: str | None = None) -> dict: ...
     async def get(self, job_id: str) -> dict: ...
     async def cancel(self, job_id: str) -> dict: ...
     async def aclose(self) -> None: ...
@@ -136,14 +138,17 @@ class LiveSignSpeak:
                 raise SignSpeakError("file never became ready", code="timeout")
             await asyncio.sleep(1.0)
 
-    async def create(self, video: bytes, mime_type: str, model: str, idempotency_key: str) -> dict:
+    async def create(self, video: bytes, mime_type: str, model: str, idempotency_key: str,
+                     hint: str | None = None) -> dict:
         if len(video) <= BASE64_LIMIT:
             payload_input = {"data": base64.b64encode(video).decode("ascii"), "mime_type": mime_type}
         else:
             f = await self.upload_file(video, mime_type)
             await self.wait_file_ready(f["id"])
             payload_input = {"file_id": f["id"]}
-        body = {"model": model, "input": payload_input}
+        body: dict[str, Any] = {"model": model, "input": payload_input}
+        if hint:
+            body["hint"] = hint[:500]  # docs: "Context such as names or topic"
         return await self._request(
             "POST", "/sign/translations", json=body, headers={"Idempotency-Key": idempotency_key}
         )
@@ -158,6 +163,13 @@ class LiveSignSpeak:
             if e.code == "not_cancelable":
                 return {"id": job_id, "status": "not_cancelable"}
             raise
+
+    async def feedback(self, segment_id: str, rating: str, correction: str | None = None) -> dict:
+        """POST /feedback: rate or correct one segment (only sent when the signer opts in)."""
+        body: dict[str, Any] = {"segment_id": segment_id, "rating": rating}
+        if correction:
+            body["correction"] = correction
+        return await self._request("POST", "/feedback", json=body)
 
     async def list_models(self) -> dict:
         return await self._request("GET", "/models")
@@ -209,7 +221,8 @@ class MockSignSpeak:
     async def aclose(self) -> None:
         return None
 
-    async def create(self, video: bytes, mime_type: str, model: str, idempotency_key: str) -> dict:
+    async def create(self, video: bytes, mime_type: str, model: str, idempotency_key: str,
+                     hint: str | None = None) -> dict:
         if not video:
             raise SignSpeakError("empty video", code="invalid_parameter", status=400)
         job_id = "mock_slrtx_" + uuid.uuid4().hex[:12]
@@ -228,11 +241,16 @@ class MockSignSpeak:
                 job["status"] = "completed"
                 words = job["_text"].split()
                 job["text"] = job["_text"]
-                job["segments"] = [{"start": 0.0, "end": round(0.6 * len(words), 2), "text": job["_text"],
-                                    "confidence": job["_conf"]}]
+                job["segments"] = [{"id": "mock_seg_" + job_id[-6:], "start": 0.0,
+                                    "end": round(0.6 * len(words), 2), "text": job["_text"]}]
+                job["confidence"] = job["_conf"]
             elif elapsed > self._latency * 0.3:
                 job["status"] = "in_progress"
         return {k: v for k, v in job.items() if not k.startswith("_")}
+
+    async def feedback(self, segment_id: str, rating: str, correction: str | None = None) -> dict:
+        self.feedback_log = getattr(self, "feedback_log", []) + [(segment_id, rating, correction)]
+        return {"id": "mock_fb", "object": "feedback", "segment_id": segment_id}
 
     async def get(self, job_id: str) -> dict:
         if job_id not in self._jobs:
@@ -258,8 +276,9 @@ LOW_CONFIDENCE = 0.65
 def assess(job: dict, video_seconds: float | None) -> dict:
     """Return {"uncertain": bool, "reasons": [...], "min_confidence": float|None}.
 
-    The API docs don't (yet) promise a confidence field, so we read one if present
-    under common names and otherwise fall back to coverage heuristics.
+    Sign-Speak returns one request-level ``confidence`` (0-1, the geometric mean of
+    per-segment scores; docs say it's relative, not a calibrated probability). We
+    combine it with coverage heuristics.
     """
     reasons: list[str] = []
     text = (job.get("text") or "").strip()
@@ -273,11 +292,14 @@ def assess(job: dict, video_seconds: float | None) -> dict:
             if isinstance(v, (int, float)):
                 confs.append(float(v))
                 break
+    top = job.get("confidence")
+    if isinstance(top, (int, float)):
+        confs.append(float(top))
     min_conf = min(confs) if confs else None
     if not text:
         reasons.append("No English text came back. The signing may not have been recognised.")
     if min_conf is not None and min_conf < LOW_CONFIDENCE:
-        reasons.append(f"Low recognition confidence ({min_conf:.0%}) on part of the message.")
+        reasons.append(f"Sign-Speak's confidence score is low ({min_conf:.0%}).")
     if video_seconds and video_seconds >= 6 and text:
         words_per_sec = len(text.split()) / video_seconds
         if words_per_sec < 0.25:

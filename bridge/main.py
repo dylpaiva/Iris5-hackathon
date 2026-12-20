@@ -43,6 +43,7 @@ class MessageBody(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     job_id: str | None = None
     source: str | None = None
+    share_correction: bool = False  # opt-in: send the signer's correction to Sign-Speak /feedback
 
 
 class RetentionBody(BaseModel):
@@ -162,7 +163,11 @@ class Hub:
             job.video_seconds = seconds
             job.status = "uploading"
             await self.job_update(job)
-            created = await self.backend.create(video, mime, self.settings.signspeak_model, idempotency_key=job.id)
+            room = self.rooms.get(job.room_id)
+            # Names help IRIS with fingerspelled names (Sign-Speak "hint": names or topic).
+            hint = ("Participants: " + ", ".join(p.name for p in room.participants.values())) if room else None
+            created = await self.backend.create(video, mime, self.settings.signspeak_model,
+                                                idempotency_key=job.id, hint=hint)
             del video  # the only copy of the recording is gone from BRIDGE now
             job.remote_id = created.get("id")
             job.status = created.get("status", "queued")
@@ -305,6 +310,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             translation = {"job_id": job.id, "remote_id": job.remote_id, "model": job.model, "mode": job.mode,
                            "assessment": job.assessment}
             hub.jobs.pop(job.id, None)  # consumed
+            edited = original.strip() != " ".join(body.text.split())
+            segs = [x for x in job.segments if isinstance(x, dict) and x.get("id")]
+            if body.share_correction and edited and len(segs) == 1:
+                try:
+                    await hub.backend.feedback(segs[0]["id"], "bad", body.text)
+                    translation["feedback"] = "sent"
+                except SignSpeakError as e:
+                    log.warning("feedback failed: %s", e.code)
+                    translation["feedback"] = "failed"
         if source not in INPUTS:
             source = "typed_text"
         msg = room.add_message(author, body.text, source, original_text=original, translation=translation)

@@ -60,7 +60,9 @@ def test_full_two_way_conversation(client, sample_video):
         # signer corrects the machine translation before sending
         corrected = job["text"].replace("nice", "great")
         msg = client.post("/api/rooms/demo/messages", json={
-            "participant_id": signer["id"], "text": corrected, "job_id": job["id"]}).json()
+            "participant_id": signer["id"], "text": corrected, "job_id": job["id"], "share_correction": True}).json()
+        assert msg["translation"]["feedback"] == "sent"
+        assert client.app.state.hub.backend.feedback_log[-1][1:] == ("bad", corrected)
         assert msg["source"] == "asl_video" and msg["original_text"] == job["text"]
         assert msg["delivered_to"][reader["id"]]["braille"]["kind"] == "simulator"
 
