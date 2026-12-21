@@ -116,7 +116,7 @@ export function brailleStatus(station) {
     if (hw.extra && hw.extra.virtual) return { kind: "sim", text: "BRLTTY virtual display", detail: `${hw.label}${size}`, hw };
     return { kind: "ok", text: `Braille display connected`, detail: `${hw.label}${size}`, hw };
   }
-  return { kind: "sim", text: "Braille: virtual board only", detail: "No physical display connected" };
+  return { kind: "sim", text: "Braille: your screen reader or the virtual board", detail: "No display plugged into this server" };
 }
 
 export function signspeakPill(cfg) {

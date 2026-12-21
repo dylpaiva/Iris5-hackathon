@@ -8,7 +8,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
 <body>
-  <a class="skip-link" href="#perkins">Skip to braille keyboard</a>
+  <a class="skip-link" href="#reply">Skip to reply box</a>
   <header class="topbar">
     <a class="brand" href="/" id="brand">BRIDGE</a>
     <span class="who" id="who"></span>
@@ -27,6 +27,19 @@
         <span class="small muted" id="latest-meta"></span>
       </div>
       <p id="latest" class="text latest-text" aria-live="assertive" aria-atomic="true">No messages yet.</p>
+    </div>
+
+    <!-- The main way in: the reader's own screen reader drives their own braille display -->
+    <div class="card span-all" id="sr-card" aria-labelledby="sr-h">
+      <div class="card-head"><h2 id="sr-h">Reply with your screen reader</h2></div>
+      <p class="small muted">Using your own braille display with VoiceOver, JAWS or NVDA? New messages above are announced, and your
+        screen reader shows them on your display. Type your reply here with your display's braille keys, then press Enter.
+        Your screen reader turns your braille into text.</p>
+      <form id="reply-form" class="stack gap-6">
+        <label class="lbl" for="reply">Your reply</label>
+        <textarea class="field" id="reply" rows="2"></textarea>
+        <div class="row end"><button class="btn btn-primary" type="submit">Send reply</button></div>
+      </form>
     </div>
 
     <!-- The braille display: the virtual board, or a mirror of the physical display -->
@@ -53,7 +66,7 @@
     <section class="stack">
       <!-- Reply being written -->
       <div class="card" aria-labelledby="reply-h">
-        <div class="card-head"><h2 id="reply-h">Your reply</h2></div>
+        <div class="card-head"><h2 id="reply-h">Reply on the braille board or a display plugged into BRIDGE</h2></div>
         <p class="small muted">Type on your braille display's keys, or on the board's keys above. On a computer keyboard, click the board's keys first, then
           <span class="kbd">F</span><span class="kbd">D</span><span class="kbd">S</span> = dots 1 2 3,
           <span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span> = dots 4 5 6,
@@ -67,17 +80,6 @@
         </div>
       </div>
 
-      <!-- Screen-reader reply -->
-      <details class="card" id="sr-card">
-        <summary>Reply with a screen reader (NVDA, JAWS, VoiceOver)</summary>
-        <p class="small muted mt-6">If your screen reader drives your braille display, type here with its braille input. The screen reader
-          back-translates for you. Press Enter to send.</p>
-        <form id="reply-form" class="stack gap-6">
-          <label class="lbl" for="reply">Your reply</label>
-          <textarea class="field" id="reply" rows="2"></textarea>
-          <div class="row end"><button class="btn btn-primary" type="submit">Send</button></div>
-        </form>
-      </details>
     </section>
 
     <section class="stack">

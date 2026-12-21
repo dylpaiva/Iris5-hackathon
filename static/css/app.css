@@ -366,7 +366,8 @@ footer.page { padding: 1rem 1.25rem 2rem; max-width: 1360px; margin: 0 auto; col
 .ml-4 { margin-left: .4rem; } .gap-6 { gap: .6rem; } .grow { flex: 1; }
 select.field.w-auto, .w-auto { width: auto; }
 .cols-2 { grid-template-columns: 1fr 1fr; }
-.cols-join { grid-template-columns: 1fr 1fr auto; align-items: end; }
+.cols-join { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); align-items: start; }
+.cols-join > .btn { margin-top: 1.95rem; }
 @media (max-width: 720px) { .cols-2, .cols-join { grid-template-columns: 1fr; } }
 .latest-text { font-size: 1.35rem; margin: 0; }
 html.large-print { font-size: 137.5%; }
