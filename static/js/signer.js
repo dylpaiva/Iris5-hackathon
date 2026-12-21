@@ -216,7 +216,8 @@ function startRecording() {
   recStart = Date.now();
   setState("recording");
   setSteps("record");
-  const auto = Number(qs("#autostop").value);
+  // "Off" still stops at the server's limit, so a forgotten recording can't spend credit
+  const auto = Number(qs("#autostop").value) || Math.floor(cfg.max_clip_seconds || 0);
   qs("#job-status").textContent = auto ? `Recording. It stops by itself after ${auto} seconds, or press Stop.` : "Recording. Press Stop when you're done.";
   recTimer = setInterval(() => {
     const s = Math.floor((Date.now() - recStart) / 1000);

@@ -38,6 +38,10 @@ class Settings:
     braille_table: str = "en-ueb-g2.ctb"
     host: str = "127.0.0.1"
     port: int = 8000
+    # Guards for a server on the public internet, where every translation spends Sign-Speak credit:
+    access_code: str = ""              # if set, new participants must enter it to join
+    max_translations_per_hour: int = 60  # across the whole server; 0 = no limit
+    max_clip_seconds: float = 60.0     # longer recordings are refused before they reach Sign-Speak
     static_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent / "static")
 
     @property
@@ -54,6 +58,8 @@ class Settings:
             "signspeak_key_configured": bool(self.signspeak_api_key),
             "translation_timeout_s": self.translation_timeout_s,
             "braille_table": self.braille_table,
+            "access_code_required": bool(self.access_code),
+            "max_clip_seconds": self.max_clip_seconds,
         }
 
 
@@ -71,5 +77,8 @@ def load_settings(env_file: Path | None = None) -> Settings:
         ),
         braille_table=env.get("BRIDGE_BRAILLE_TABLE", "en-ueb-g2.ctb").strip(),
         host=env.get("BRIDGE_HOST", "127.0.0.1"),
-        port=int(env.get("BRIDGE_PORT", "8000")),
+        port=int(env.get("BRIDGE_PORT") or env.get("PORT") or "8000"),  # PORT: set by Render and most hosts
+        access_code=env.get("BRIDGE_ACCESS_CODE", "").strip(),
+        max_translations_per_hour=int(env.get("BRIDGE_MAX_TRANSLATIONS_PER_HOUR", "60")),
+        max_clip_seconds=float(env.get("BRIDGE_MAX_CLIP_SECONDS", "60")),
     )

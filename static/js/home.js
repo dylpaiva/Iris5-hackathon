@@ -34,6 +34,8 @@ if (saved.role && cfg.presets[saved.role]) {
   applyPreset();
 }
 
+qs("#access-wrap").hidden = !cfg.access_code_required;
+
 qs("#join").addEventListener("submit", async (e) => {
   e.preventDefault();
   const errBox = qs("#join-error");
@@ -46,7 +48,8 @@ qs("#join").addEventListener("submit", async (e) => {
   const input = qs("input[name=input]:checked")?.value;
   const outputs = qsa("input[name=outputs]:checked").map((i) => i.value);
   try {
-    const res = await api(`/api/rooms/${room}/join`, { method: "POST", json: { name, role, input, outputs } });
+    const access_code = qs("#access").value.trim();
+    const res = await api(`/api/rooms/${room}/join`, { method: "POST", json: { name, role, input, outputs, access_code } });
     localStorage.setItem("bridge.profile", JSON.stringify({ name, room, role, input, outputs }));
     saveSession(room, res.participant, res.token);
     const pid = res.participant.id;

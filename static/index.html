@@ -38,7 +38,7 @@
             <label class="role">
               <input type="radio" name="role" value="braille">
               <span class="t">I read braille</span>
-              <span class="d">Messages arrive on your braille display. Reply with its braille keys.</span>
+              <span class="d">Use your own braille display with VoiceOver, JAWS or NVDA, or the on-screen braille board. Reply with braille keys.</span>
               <span class="io d"><strong>Send:</strong> braille keyboard · <strong>Receive:</strong> braille display</span>
             </label>
             <label class="role">
@@ -75,6 +75,11 @@
           <input class="field" id="room" name="room" value="demo" pattern="[a-z0-9-]{1,32}" maxlength="32"
                  aria-describedby="room-hint">
           <span id="room-hint" class="small muted">Both people use the same code.</span>
+        </div>
+        <div id="access-wrap" hidden>
+          <label class="lbl" for="access">Access code</label>
+          <input class="field" id="access" name="access" autocomplete="off" maxlength="200" aria-describedby="access-hint">
+          <span id="access-hint" class="small muted">This BRIDGE is private. Ask whoever set it up.</span>
         </div>
         <button class="btn btn-primary" type="submit">Join conversation</button>
       </div>
