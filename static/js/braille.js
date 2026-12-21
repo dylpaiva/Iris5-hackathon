@@ -1,8 +1,10 @@
-// Braille participant screen: display mirror/simulator, Perkins input, device status.
+// Braille participant screen: the virtual braille board (or a mirror of the physical display),
+// reply status, device status, conversation.
 import {
-  api, qs, qsa, el, pill, params, connectSocket, announce, speak, brailleStatus, renderCells, fmtTime, LOGO,
+  api, qs, el, pill, params, connectSocket, announce, speak, brailleStatus, fmtTime, LOGO,
 } from "/static/js/common.js";
 import { renderConversation, setupPrivacy, setupLeave, rejoin } from "/static/js/conversation.js";
+import { createBoard } from "/static/js/board.js";
 
 qs("#brand").insertAdjacentHTML("afterbegin", LOGO);
 const { room: roomId, pid } = params();
@@ -11,6 +13,27 @@ if (!pid) location.replace("/");
 let me, room, station;
 let renderPrivacy = null;
 let lastNotice = "";
+
+const status = (t) => { qs("#compose-status").textContent = t; };
+async function sendEvent(type, value) {
+  try {
+    station = await api("/api/braille/input", { method: "POST", json: { type, value } });
+    renderStation();
+    status("");
+  } catch (err) {
+    status(`Couldn't use that key: ${err.message}`);
+  }
+}
+async function setSize(columns) {
+  try {
+    station = await api("/api/braille/board", { method: "POST", json: { columns } });
+    renderStation();
+    announce(`Board is now ${columns} cells.`);
+  } catch (err) {
+    status(`Couldn't resize the board: ${err.message}`);
+  }
+}
+const board = createBoard(qs("#board"), { sendEvent, setSize });
 
 async function join() {
   let res;
@@ -84,18 +107,16 @@ function renderStation() {
   qs("#hw-pill").replaceChildren(pill(bs.kind, virtual ? bs.detail : bs.hw ? `${bs.text} · ${bs.detail}` : bs.text));
   const sim = !bs.hw;
   qs("#sim-banner").hidden = !sim;
-  qs("#shell").classList.toggle("sim", sim);
-  qs("#display-kind").replaceChildren(sim ? pill("sim", "Simulated") : virtual ? pill("sim", "Mirroring BRLTTY test display") : pill("ok", "Mirroring hardware"));
-  qs("#display-label").textContent = sim ? `Simulated ${s.columns}-cell display` : `Mirror of ${bs.hw.label} · ${s.columns} cells`;
+  qs("#board").classList.toggle("virtual", sim || virtual);
+  qs("#display-kind").replaceChildren(sim ? pill("sim", "Virtual board") : virtual ? pill("sim", "Mirroring BRLTTY test display") : pill("ok", "Mirroring hardware"));
+  board.update(s);
+  qs("#display-label").textContent = sim ? `Virtual braille board · ${s.columns} cells` : `Mirror of ${bs.hw.label} · ${s.columns} cells`;
   qs("#display-pos").textContent = s.mode === "compose" ? "Writing reply" + (s.unread ? " · new message waiting" : "")
     : s.count ? `Message ${s.index} of ${s.count} · page ${s.page} of ${s.pages}` : "Idle";
-  renderCells(qs("#cells"), s.window, { columns: s.columns });
-  qs("#display-text").textContent = s.window_text || "";
   qs("#dots-readout").textContent = s.window_dots ? `Dots: ${s.window_dots.split(" ").map((d) => (d === "0" ? "/" : d)).join(" ")}` : "";
   qs("#table").value = s.table;
 
-  // compose
-  renderCells(qs("#compose-cells"), s.compose_cells || "", { columns: Math.max(12, [...(s.compose_cells || "")].length) });
+  // reply
   qs("#compose-text").textContent = s.compose_cells ? `Reads as: ${s.compose_text || "(not a complete word yet)"}` : "Nothing typed yet.";
   qs("#send-braille").disabled = !s.compose_cells;
   if (s.notice && s.notice !== lastNotice) announce(s.notice, true);
@@ -122,66 +143,19 @@ function renderStation() {
   );
 }
 
-// ---------- display controls ----------
-const status = (t) => { qs("#compose-status").textContent = t; };
-async function sendEvent(type, value) {
-  try {
-    station = await api("/api/braille/input", { method: "POST", json: { type, value } });
-    renderStation();
-    status("");
-  } catch (err) {
-    status(`Couldn't use that key: ${err.message}`);
-  }
-}
-qsa("[data-ev]").forEach((b) => b.addEventListener("click", () => sendEvent(b.dataset.ev)));
+// ---------- controls ----------
 qs("#table").addEventListener("change", (e) => api("/api/braille/table", { method: "POST", json: { table: e.target.value } })
   .then(() => announce("Braille code changed.")).catch((err) => status(`Couldn't change the braille code: ${err.message}`)));
 qs("#send-braille").addEventListener("click", () => sendEvent("enter"));
 qs("#discard-braille").addEventListener("click", () => api("/api/braille/mode", { method: "POST", json: { mode: "discard" } })
   .then(() => announce("Reply discarded.")).catch((err) => status(err.message)));
-
-// ---------- Perkins keyboard emulation ----------
-const DOT_KEYS = { KeyF: 1, KeyD: 2, KeyS: 3, KeyJ: 4, KeyK: 5, KeyL: 6, KeyA: 7, Semicolon: 8 };
-const perkins = qs("#perkins");
-const down = new Set();
-let chord = 0;
-let spaceInChord = false;
-
-const light = () => qsa(".pk", perkins).forEach((k) => {
-  const d = Number(k.dataset.dot);
-  k.classList.toggle("down", d === 0 ? down.has("Space") : [...down].some((c) => DOT_KEYS[c] === d));
+// A second window (e.g. on a tablet or the projector) showing only the board. Opened without
+// noopener on purpose: the new window gets a copy of this tab's session, so the token never
+// goes in a URL.
+qs("#popout").addEventListener("click", () => {
+  const w = window.open(`/board?room=${encodeURIComponent(roomId)}`, "bridge-board", "popup,width=1280,height=640");
+  if (!w) status("Your browser blocked the new window. Allow pop-ups for BRIDGE and try again.");
 });
-
-perkins.addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code in DOT_KEYS || e.code === "Space") {
-    e.preventDefault();
-    if (e.repeat) return;
-    down.add(e.code);
-    if (e.code === "Space") spaceInChord = true; else chord |= 1 << (DOT_KEYS[e.code] - 1);
-    light();
-    return;
-  }
-  const map = { Backspace: "backspace", Enter: "enter", ArrowLeft: "pan_left", ArrowRight: "pan_right", ArrowUp: "prev_message", ArrowDown: "next_message", Home: "top" };
-  if (map[e.key]) { e.preventDefault(); sendEvent(map[e.key]); }
-});
-perkins.addEventListener("keyup", (e) => {
-  if (!(e.code in DOT_KEYS || e.code === "Space")) return;
-  e.preventDefault();
-  down.delete(e.code);
-  light();
-  if (down.size) return;               // wait until every key of the chord is released
-  const c = chord, sp = spaceInChord;
-  chord = 0; spaceInChord = false;
-  if (c && sp) {                        // space + dots chords (like a notetaker)
-    if (c === 0b1000000 || c === 0b11) return sendEvent("backspace"); // space+7, space+b
-    if (c === 0b10000000 || c === 0b10001) return sendEvent("enter"); // space+8, space+e
-    return;
-  }
-  if (c) return sendEvent("dots", c);
-  if (sp) return sendEvent("space");
-});
-perkins.addEventListener("blur", () => { down.clear(); chord = 0; spaceInChord = false; light(); });
 
 // ---------- screen-reader reply ----------
 qs("#reply-form").addEventListener("submit", async (e) => {

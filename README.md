@@ -29,7 +29,7 @@ BRIDGE is a prototype for the Sign-Speak IRIS 5 Accessibility Hackathon.
 | **Braille keys from the display back into BRIDGE** | ✅ Working through BRLTTY | Same test: keys pressed on the BRLTTY display arrive in BRIDGE's reply buffer |
 | NVDA (Windows) adapter | ⚠️ Written against NVDA's documented Controller Client API, **untested** | No Windows machine available |
 | Screen-reader path (NVDA/JAWS/VoiceOver read the page and type replies) | ✅ Built with live regions and a plain reply box | axe-core scan: 0 WCAG 2.1 AA violations, light and dark |
-| On-screen braille simulator + Perkins keyboard (F D S J K L) | ✅ Working, always labelled "Simulated" | Browser e2e |
+| **Virtual braille board** (stand-in for a display): raised 8-dot pins, cursor routing key over every cell, thumb pan keys, 8-key Perkins deck with space bar, sizes 14/20/32/40/80, pop-out window for a tablet or projector | ✅ Working, always labelled "Virtual board, not hardware" with a dashed outline | `scripts/board_check.py` (chords with several fingers at once, sticky dots with a mouse, routing, space chords, resize, pop-out), API and station tests |
 | Full two-way conversation | ✅ Working end to end in Chrome, through a real BRLTTY daemon | `scripts/e2e_browser.py` |
 
 ## Why this stack
@@ -85,12 +85,30 @@ SIGN_SPEAK_API_KEY=s8k_sk_... .venv/bin/python scripts/live_smoke.py            
 SIGN_SPEAK_API_KEY=s8k_sk_... .venv/bin/python scripts/live_smoke.py clip.mp4       # translates one clip
 ```
 
+## The virtual braille board
+
+When no braille display is plugged in, the braille screen shows a **virtual braille board**. It's built to behave like the real thing, so the whole conversation can be tested and demoed without hardware:
+
+* **Cells with raised pins.** It shows exactly the cells the server would send to a physical display (8 dots each, contracted UEB by default). Hover a cell to see its dots.
+* **Cursor routing keys.** There's a small key above every cell. While you write a reply, pressing one moves the editing cursor there (the cursor is dots 7 and 8, and it blinks). Typing inserts at the cursor and Backspace deletes before it. Routing keys on a real display do the same thing through BRLTTY.
+* **Thumb keys** at each end pan through long messages. The Previous, Next and Newest buttons move between messages.
+* **An 8-key Perkins deck** laid out like a display's keyboard: dots 7 3 2 1 and 4 5 6 8, with a space bar underneath.
+  * **Keyboard:** click the deck, then use F D S J K L (dots 1 to 6), A (dot 7) and ; (dot 8). Hold a cell's keys together and release to type it.
+  * **Touch screen:** press several keys at once with your fingers and lift to type.
+  * **Mouse:** turn on **Sticky dots**, click the dots you want, then press **Type cell**.
+  * **Space chords:** Space plus dot 7 (or Space plus B) is backspace. Space plus dot 8 (or Space plus E) sends. Enter and Backspace on a keyboard also work.
+* **Sizes 14, 20, 32, 40 and 80 cells,** the common display lengths. A connected display always sets its own size.
+* **Open board in its own window** puts the board on a second screen, like a tablet in front of the braille reader or the projector during a demo. It uses the station's session from the window that opened it, so no secret goes in a link.
+
+It is always labelled **Virtual board, not hardware** and has a dashed outline. When a real display is connected, the same board becomes a mirror of that display.
+
 ## Tests
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest                                  # 49 tests, includes a live BRLTTY daemon
+.venv/bin/python -m pytest                                  # 54 tests, includes a live BRLTTY daemon
 .venv/bin/python scripts/e2e_browser.py http://127.0.0.1:8000   # two Chrome windows, full conversation
+.venv/bin/python scripts/board_check.py http://127.0.0.1:8001  # virtual board (server started with BRIDGE_BRAILLE_ADAPTERS=simulator)
 npm i --prefix /tmp/axe axe-core@4 && .venv/bin/python scripts/a11y_check.py http://127.0.0.1:8000 /tmp/axe/node_modules/axe-core/axe.min.js
 ```
 

@@ -1,7 +1,12 @@
-"""On-screen braille display simulator (development and audience view).
+"""The virtual braille board: an on-screen stand-in for a refreshable braille display.
 
-This is *not* hardware. The UI labels it "Simulated display" whenever no real adapter
-is connected, and "Mirror of <device>" when it is mirroring a physical display.
+It takes exactly the cells a physical display would get, and its on-screen keys (8 Perkins
+dot keys, space, cursor routing keys, panning keys) send exactly the input events a physical
+display's keys produce through BrlAPI. So everything above the adapter layer is exercised
+the same way with or without hardware.
+
+This is *not* hardware. The UI labels it "Virtual braille board" with a dashed outline whenever
+no real adapter is connected, and "Mirror of <device>" when it is mirroring a physical display.
 """
 
 from __future__ import annotations
@@ -20,9 +25,9 @@ class SimulatorAdapter(BrailleAdapter):
         self.last_frame = ""
 
     def status(self) -> DeviceStatus:
-        return DeviceStatus(adapter=self.name, kind="simulator", connected=True, label="Simulated display",
+        return DeviceStatus(adapter=self.name, kind="simulator", connected=True, label="Virtual braille board",
                             columns=self.columns, rows=1, can_display=True, can_input=True,
-                            detail="On-screen simulator for development and for the audience. Not a physical device.")
+                            detail="On-screen stand-in for a refreshable braille display, for testing and demos. Not a physical device.")
 
     async def start(self) -> None:
         return None

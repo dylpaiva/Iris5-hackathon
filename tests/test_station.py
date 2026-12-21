@@ -1,7 +1,7 @@
 import pytest
 
 from bridge.braille import BrailleTranslator
-from bridge.braille.cells import BLANK, dots_to_mask
+from bridge.braille.cells import BLANK, dots_to_mask, mask_to_char
 from bridge.braille.devices import InputEvent
 from bridge.braille.station import CURSOR, BrailleStation
 
@@ -106,3 +106,53 @@ async def test_compose_is_capped():
     for _ in range(MAX_COMPOSE + 5):
         await st.handle_event(InputEvent("dots", dots_to_mask("1")))
     assert len(st.compose) == MAX_COMPOSE and "limit" in st.snapshot()["notice"]
+
+
+async def test_routing_key_moves_cursor_and_inserts_there():
+    st = station()
+    await st.start()
+    for d in ("1", "12"):                      # "ab" in uncontracted
+        await st.handle_event(InputEvent("dots", dots_to_mask(d)))
+    snap = st.snapshot()
+    # cursor is a blank cell with dots 7-8 right after the last typed cell
+    assert snap["compose_cursor"] == 2 and snap["window"][2] == CURSOR
+    await st.handle_event(InputEvent("route", 0))          # routing key over the first cell
+    snap = st.snapshot()
+    assert snap["compose_cursor"] == 0
+    assert snap["window"][0] == mask_to_char(dots_to_mask("178"))  # dots 7-8 added to the "a" cell
+    await st.handle_event(InputEvent("dots", dots_to_mask("14")))  # insert "c" before "a"
+    assert st.compose == [mask_to_char(dots_to_mask(d)) for d in ("14", "1", "12")]
+    await st.handle_event(InputEvent("backspace"))                 # deletes the cell before the cursor
+    assert st.compose == [mask_to_char(dots_to_mask(d)) for d in ("1", "12")]
+    await st.handle_event(InputEvent("route", 99))                 # past the end clamps to the end
+    assert st.snapshot()["compose_cursor"] == 2
+
+
+async def test_routing_key_while_reading_does_nothing():
+    st = station()
+    await st.start()
+    await st.deliver("m1", "Ana", "Hello there")
+    before = st.snapshot()
+    await st.handle_event(InputEvent("route", 3))
+    after = st.snapshot()
+    assert after["mode"] == "read" and after["window"] == before["window"] and not after["notice"]
+
+
+async def test_long_reply_scrolls_to_keep_cursor_visible():
+    st = station(12)
+    await st.start()
+    for _ in range(30):
+        await st.handle_event(InputEvent("dots", dots_to_mask("1")))
+    snap = st.snapshot()
+    assert snap["compose_start"] == 31 - 12 and snap["window"][-1] == CURSOR
+    await st.handle_event(InputEvent("route", 0))   # cursor to first visible cell, window stays put
+    assert st.snapshot()["compose_cursor"] == 19 and st.snapshot()["compose_start"] == 19
+
+
+async def test_board_resizes_only_to_real_display_sizes():
+    st = station()
+    await st.start()
+    st.set_columns(40)
+    assert st.columns == 40 and len(st.snapshot()["window"]) == 40
+    with pytest.raises(ValueError):
+        st.set_columns(13)

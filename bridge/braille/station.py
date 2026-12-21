@@ -7,8 +7,11 @@ for replies, and fans each rendered window out to every connected adapter
 Display conventions (borrowed from notetakers / screen readers):
 * Reading: ``<sender>: <message>`` in the chosen table, word-wrapped into pages.
   Pan right/left moves through pages; line up/down moves between messages.
-* Composing: the tail of what you've typed, cursor shown as dots 7-8 after the last cell.
-* Dots 7-8 in the last cell while composing = a new message is waiting.
+* Composing: a window onto what you've typed. The editing cursor is dots 7-8 added to the
+  cell it sits on (a blank cell with dots 7-8 when it is at the end), like a notetaker.
+* Cursor routing keys move the editing cursor to that cell; typing inserts there and
+  backspace deletes the cell before it.
+* Dots 7-8 added to the last cell while composing = a new message is waiting.
 * Keys: dots = type a cell, space = space, dot 7 = backspace, dot 8 = send.
 """
 
@@ -20,7 +23,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
-from .cells import BLANK, describe, mask_to_char, window, word_wrap_offsets
+from .cells import BLANK, char_to_mask, describe, mask_to_char, window, word_wrap_offsets
 from .devices import REGISTRY, BrailleAdapter, InputEvent
 from .translator import BrailleTranslator
 
@@ -28,6 +31,12 @@ log = logging.getLogger(__name__)
 
 CURSOR = mask_to_char(0b11000000)  # dots 7-8
 MAX_COMPOSE = 1000                  # cells; a reply longer than this is almost certainly a stuck key
+#: sizes the virtual board can take: common refreshable display lengths (Focus 14/40/80, Brailliant 20/40, ...)
+BOARD_SIZES = (14, 20, 32, 40, 80)
+
+
+def overlay(cell: str, mask: int) -> str:
+    return mask_to_char(char_to_mask(cell) | mask)
 
 
 @dataclass
@@ -64,6 +73,8 @@ class BrailleStation:
         self.page = 0
         self.mode = "read"  # read | compose
         self.compose: list[str] = []
+        self.cursor = 0          # insertion point in self.compose (0..len)
+        self.compose_start = 0   # first compose cell shown in the window
         self.unread = False
         self.on_send: SendCallback | None = None
         self.on_state: StateCallback | None = None
@@ -129,8 +140,27 @@ class BrailleStation:
         self.index = -1
         self.page = 0
         self.compose.clear()
+        self.cursor = self.compose_start = 0
         self.mode = "read"
         self.unread = False
+
+    def set_columns(self, columns: int) -> None:
+        """Resize the virtual board. Real hardware always reports its own size and wins."""
+        if columns not in BOARD_SIZES:
+            raise ValueError(f"board size must be one of {', '.join(map(str, BOARD_SIZES))}")
+        self.sim_columns = columns
+        for a in self.adapters:
+            if a.kind == "simulator" and hasattr(a, "columns"):
+                a.columns = columns
+        self.page = 0
+
+    def _insert(self, cells: str) -> None:
+        if self.mode != "compose":
+            self.mode = "compose"
+            self.cursor = len(self.compose)
+        for c in cells:
+            self.compose.insert(self.cursor, c)
+            self.cursor += 1
 
     # -- input ------------------------------------------------------------------
     async def handle_event(self, ev: InputEvent) -> None:
@@ -142,21 +172,21 @@ class BrailleStation:
             if ev.type in ("dots", "char", "space") and len(self.compose) >= MAX_COMPOSE:
                 self.notice = f"Reply is at the {MAX_COMPOSE}-cell limit. Send it or delete some."
             elif ev.type == "dots" and isinstance(ev.value, int):
-                self.mode = "compose"
-                self.compose.append(mask_to_char(ev.value))
+                self._insert(mask_to_char(ev.value))
             elif ev.type == "char" and isinstance(ev.value, str):
-                self.mode = "compose"
-                self.compose.extend(self.translator.to_braille(ev.value, self.table) or BLANK)
+                self._insert(self.translator.to_braille(ev.value, self.table) or BLANK)
             elif ev.type == "space":
                 if self.mode == "compose":
-                    self.compose.append(BLANK)
+                    self._insert(BLANK)
                 else:
                     self._pan(+1, cols)
             elif ev.type == "backspace":
-                if self.compose:
-                    self.compose.pop()
+                if self.mode == "compose" and self.cursor > 0:
+                    self.cursor -= 1
+                    del self.compose[self.cursor]
                 if not self.compose:
                     self.mode = "read"
+                    self.cursor = self.compose_start = 0
             elif ev.type == "enter":
                 if self.mode == "compose" and "".join(self.compose).strip(BLANK):
                     cells = "".join(self.compose).strip(BLANK)
@@ -164,6 +194,7 @@ class BrailleStation:
                     if text:
                         send = (text, cells)
                         self.compose.clear()
+                        self.cursor = self.compose_start = 0
                         self.mode = "read"
                         if self.unread and self.items:  # show what arrived while they were writing
                             self.index, self.page = len(self.items) - 1, 0
@@ -182,8 +213,11 @@ class BrailleStation:
                 self._goto(self.index + 1)
             elif ev.type == "top":
                 self._goto(len(self.items) - 1)
-            elif ev.type == "route":
-                pass  # routing keys: reserved (cursor placement in compose mode)
+            elif ev.type == "route" and isinstance(ev.value, int):
+                if self.mode == "compose":
+                    # routing key over a cell: put the editing cursor there
+                    self.cursor = max(0, min(len(self.compose), self.compose_start + ev.value))
+                # while reading, routing keys do nothing (no stray beeps or mode changes)
         if send and self.on_send:
             await self.on_send(*send)
         await self.render()
@@ -199,6 +233,7 @@ class BrailleStation:
 
     async def discard_compose(self) -> None:
         self.compose.clear()
+        self.cursor = self.compose_start = 0
         self.notice = ""
         self.mode = "read"
         await self.render()
@@ -235,11 +270,19 @@ class BrailleStation:
         """(cells for the current window, matching print text)."""
         cols = self.columns
         if self.mode == "compose":
-            body = "".join(self.compose) + CURSOR
-            tail = body[-cols:] if len(body) > cols else body
-            cells = window(tail, cols, 0)
+            self.cursor = max(0, min(self.cursor, len(self.compose)))
+            body = self.compose + [BLANK]          # one spare cell so the cursor can sit after the end
+            # scroll only as far as needed to keep the cursor in view (like a notetaker)
+            if self.cursor < self.compose_start:
+                self.compose_start = self.cursor
+            elif self.cursor >= self.compose_start + cols:
+                self.compose_start = self.cursor - cols + 1
+            self.compose_start = max(0, min(self.compose_start, max(0, len(body) - cols)))
+            shown = body[self.compose_start:self.compose_start + cols]
+            shown[self.cursor - self.compose_start] = overlay(shown[self.cursor - self.compose_start], 0b11000000)
+            cells = window("".join(shown), cols, 0)
             if self.unread:
-                cells = cells[:-1] + CURSOR
+                cells = cells[:-1] + overlay(cells[-1], 0b11000000)
             return cells, self.translator.to_text("".join(self.compose), self.table)
         if not self.items or self.index < 0:
             idle = self.translator.to_braille("BRIDGE ready", self.table)
@@ -271,6 +314,10 @@ class BrailleStation:
             "count": len(self.items),
             "unread": self.unread,
             "compose_cells": compose_cells,
+            "compose_cursor": self.cursor,
+            "compose_start": self.compose_start,
+            "board_sizes": list(BOARD_SIZES),
+            "board_columns": self.sim_columns,
             "compose_text": self.translator.to_text(compose_cells, self.table) if compose_cells else "",
             "current": {"message_id": cur.message_id, "author": cur.author, "text": cur.text, "note": cur.note,
                         "cells": cur.cells}

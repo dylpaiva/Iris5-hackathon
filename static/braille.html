@@ -8,7 +8,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
 <body>
-  <a class="skip-link" href="#reply">Skip to reply box</a>
+  <a class="skip-link" href="#perkins">Skip to braille keyboard</a>
   <header class="topbar">
     <a class="brand" href="/" id="brand">BRIDGE</a>
     <span class="who" id="who"></span>
@@ -20,74 +20,46 @@
 
   <main id="main" class="grid grid-braille">
     <h1 class="visually-hidden">BRIDGE braille station: read messages and reply in braille</h1>
+    <!-- Latest message for screen-reader users: their screen reader brailles this automatically -->
+    <div class="card span-all" aria-labelledby="latest-h">
+      <div class="card-head">
+        <h2 id="latest-h">Latest message</h2>
+        <span class="small muted" id="latest-meta"></span>
+      </div>
+      <p id="latest" class="text latest-text" aria-live="assertive" aria-atomic="true">No messages yet.</p>
+    </div>
+
+    <!-- The braille display: the virtual board, or a mirror of the physical display -->
+    <div class="card span-all" aria-labelledby="display-h">
+      <div class="card-head">
+        <h2 id="display-h">Braille display</h2>
+        <span id="display-kind"></span>
+      </div>
+      <div id="sim-banner" class="banner sim small mb-8" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>
+        <div><strong>Virtual board, not hardware.</strong><p>No physical braille display is connected. The board below shows exactly the cells a display would get, and its keys send the same key presses a display sends.</p></div>
+      </div>
+      <div id="board"></div>
+      <p class="small muted mt-6 mb-0" id="dots-readout"></p>
+      <div class="row mt-8">
+        <label class="small" for="table">Braille code
+          <select class="field w-auto ml-4" id="table"></select>
+        </label>
+        <span class="spacer"></span>
+        <button class="btn btn-secondary" id="popout" type="button">Open board in its own window</button>
+      </div>
+    </div>
+
     <section class="stack">
-      <!-- Latest message for screen-reader users: their screen reader brailles this automatically -->
-      <div class="card" aria-labelledby="latest-h">
-        <div class="card-head">
-          <h2 id="latest-h">Latest message</h2>
-          <span class="small muted" id="latest-meta"></span>
-        </div>
-        <p id="latest" class="text latest-text" aria-live="assertive" aria-atomic="true">No messages yet.</p>
-      </div>
-
-      <!-- Display (mirror or simulator) -->
-      <div class="card" aria-labelledby="display-h">
-        <div class="card-head">
-          <h2 id="display-h">Braille display</h2>
-          <span id="display-kind"></span>
-        </div>
-        <div id="sim-banner" class="banner sim small mb-8" hidden>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>
-          <div><strong>Simulator, not hardware.</strong><p>No physical braille display is connected. This on-screen display shows exactly what would be sent to one.</p></div>
-        </div>
-        <div class="display-shell" id="shell">
-          <div class="display-label">
-            <span id="display-label">Display</span>
-            <span id="display-pos"></span>
-          </div>
-          <div class="cells-row" id="cells" role="img" aria-labelledby="display-text"></div>
-          <div class="display-text" id="display-text" aria-live="off"></div>
-          <div class="display-controls">
-            <button class="btn btn-icon" type="button" data-ev="prev_message" title="Previous message (↑)">↑ Prev</button>
-            <button class="btn btn-icon" type="button" data-ev="pan_left" title="Pan left (←)">◀ Pan</button>
-            <button class="btn btn-icon" type="button" data-ev="pan_right" title="Pan right (→)">Pan ▶</button>
-            <button class="btn btn-icon" type="button" data-ev="next_message" title="Next message (↓)">↓ Next</button>
-            <button class="btn btn-icon" type="button" data-ev="top" title="Newest message">Newest</button>
-          </div>
-        </div>
-        <p class="small muted mt-6 mb-0" id="dots-readout"></p>
-      </div>
-
-      <!-- Perkins-style input -->
-      <div class="card" aria-labelledby="perkins-h">
-        <div class="card-head">
-          <h2 id="perkins-h">Reply in braille</h2>
-          <label class="small" for="table">Braille code
-            <select class="field w-auto ml-4" id="table"></select>
-          </label>
-        </div>
-        <p class="small muted">Type on your braille display's keys, or click the box below and use a computer keyboard as a Perkins brailler:
+      <!-- Reply being written -->
+      <div class="card" aria-labelledby="reply-h">
+        <div class="card-head"><h2 id="reply-h">Your reply</h2></div>
+        <p class="small muted">Type on your braille display's keys, or on the board's keys above. On a computer keyboard, click the board's keys first, then
           <span class="kbd">F</span><span class="kbd">D</span><span class="kbd">S</span> = dots 1 2 3,
           <span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span> = dots 4 5 6,
-          <span class="kbd">A</span> dot 7, <span class="kbd">;</span> dot 8. Press keys together, release to type the cell.
-          <span class="kbd">Space</span> space · <span class="kbd">Backspace</span> delete · <span class="kbd">Enter</span> send.</p>
-        <div class="perkins" id="perkins" tabindex="0" role="application" aria-roledescription="braille keyboard"
-             aria-label="Braille keyboard. Press dot keys together and release to type. Enter sends."
-             aria-describedby="compose-text">
-          <div class="perkins-keys" aria-hidden="true">
-            <div class="pk" data-dot="7"><b>A</b>7</div>
-            <div class="pk" data-dot="3"><b>S</b>3</div>
-            <div class="pk" data-dot="2"><b>D</b>2</div>
-            <div class="pk" data-dot="1"><b>F</b>1</div>
-            <div class="pk" data-dot="0"><b>␣</b>space</div>
-            <div class="pk" data-dot="4"><b>J</b>4</div>
-            <div class="pk" data-dot="5"><b>K</b>5</div>
-            <div class="pk" data-dot="6"><b>L</b>6</div>
-            <div class="pk" data-dot="8"><b>;</b>8</div>
-          </div>
-          <div class="compose-cells" id="compose-cells" aria-hidden="true"></div>
-          <div class="compose-preview" id="compose-text" aria-live="polite"></div>
-        </div>
+          <span class="kbd">A</span> dot 7, <span class="kbd">;</span> dot 8. Press the keys of a cell together and release to type.
+          <span class="kbd">Enter</span> sends, <span class="kbd">Backspace</span> deletes. The routing key over a cell moves the cursor there.</p>
+        <div class="compose-preview" id="compose-text" aria-live="polite"></div>
         <div class="row mt-8">
           <button class="btn btn-primary" id="send-braille" type="button">Send reply</button>
           <button class="btn btn-secondary" id="discard-braille" type="button">Discard</button>

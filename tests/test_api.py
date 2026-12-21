@@ -206,3 +206,23 @@ def test_braille_station_cant_be_hijacked(client):
         assert r.status_code == 409 and "Reader" in r.json()["detail"]
     # once the owner is gone, someone else can take it
     assert client.post("/api/rooms/r7/join", json={"name": "Other", "role": "braille"}).status_code == 200
+
+
+def test_virtual_board_routing_keys_and_size(client):
+    _, ha, _ = join(client, "board", "Sam", "signer")
+    _, hb, _ = join(client, "board", "Maria", "braille")
+    # only the braille station can resize or press keys
+    assert client.post("/api/braille/board", json={"columns": 20}, headers=ha).status_code == 403
+    r = client.post("/api/braille/board", json={"columns": 20}, headers=hb)
+    assert r.status_code == 200 and r.json()["columns"] == 20 and len(r.json()["window"]) == 20
+    assert client.post("/api/braille/board", json={"columns": 17}, headers=hb).status_code == 400
+    # type "ab" on the Perkins keys, route to the first cell, insert "c" before it
+    for mask in (0b1, 0b11):
+        client.post("/api/braille/input", json={"type": "dots", "value": mask}, headers=hb)
+    st = client.post("/api/braille/input", json={"type": "route", "value": 0}, headers=hb).json()
+    assert st["compose_cursor"] == 0
+    st = client.post("/api/braille/input", json={"type": "dots", "value": 0b1001}, headers=hb).json()
+    assert st["compose_cells"] == "\u2809\u2801\u2803"
+    # routing outside the display is refused
+    assert client.post("/api/braille/input", json={"type": "route", "value": 20}, headers=hb).status_code == 400
+    assert client.get("/board").status_code == 200

@@ -32,7 +32,7 @@ One BRIDGE server runs next to the braille display (it owns the hardware). Every
 | `bridge/conversation.py` | Rooms, participants, **communication profiles** (input modality + output modalities), messages with provenance (`original_text`, `edited`, translation metadata, braille cells). |
 | `bridge/braille/translator.py` | liblouis wrapper (UEB G1/G2, EBAE, computer braille) + labelled fallback. |
 | `bridge/braille/station.py` | The braille reader's state machine: messages, 40-cell word-wrapped pages, compose buffer, unread indicator, fan-out to adapters. |
-| `bridge/braille/devices/*` | `BrailleAdapter` interface; BrlAPI, NVDA, simulator implementations. |
+| `bridge/braille/devices/*` | `BrailleAdapter` interface; BrlAPI, NVDA, and the virtual braille board (`simulator.py`) implementations. The board's on-screen keys send the same `InputEvent`s as a display's keys (dots, space, routing, pan), so the station logic can't tell them apart. |
 | `bridge/main.py` | HTTP + WebSocket API, job orchestration, delivery routing. |
 | `static/` | Three screens: home/profile, signer, braille. No build step. |
 

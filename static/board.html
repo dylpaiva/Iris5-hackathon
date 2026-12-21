@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BRIDGE · Virtual braille board</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body class="board-page">
+  <header class="topbar">
+    <a class="brand" href="/" id="brand">BRIDGE</a>
+    <span class="who" id="who">Braille display</span>
+    <span class="spacer"></span>
+    <span id="hw-pill"></span>
+    <span id="conn-pill"></span>
+  </header>
+  <main id="main">
+    <h1 class="visually-hidden">BRIDGE braille display, in its own window</h1>
+    <div id="problem" class="banner bad" role="alert" hidden></div>
+    <div id="sim-banner" class="banner sim small" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>
+      <div><strong>Virtual board, not hardware.</strong><p>No physical braille display is connected. This board shows exactly the cells a display would get.</p></div>
+    </div>
+    <div id="board"></div>
+    <div class="card">
+      <div class="compose-preview" id="compose-text" aria-live="polite"></div>
+      <p class="small muted mb-0" id="compose-status" role="status"></p>
+    </div>
+  </main>
+  <script type="module" src="/static/js/board-page.js"></script>
+</body>
+</html>

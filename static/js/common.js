@@ -116,29 +116,12 @@ export function brailleStatus(station) {
     if (hw.extra && hw.extra.virtual) return { kind: "sim", text: "BRLTTY virtual display", detail: `${hw.label}${size}`, hw };
     return { kind: "ok", text: `Braille display connected`, detail: `${hw.label}${size}`, hw };
   }
-  return { kind: "sim", text: "Braille: simulator only", detail: "No physical display connected" };
+  return { kind: "sim", text: "Braille: virtual board only", detail: "No physical display connected" };
 }
 
 export function signspeakPill(cfg) {
   if (cfg.signspeak_mode === "live") return pill("ok", `Sign-Speak live · ${cfg.signspeak_model}`);
   return pill("warn", "Sign-Speak MOCK mode");
-}
-
-export function renderCells(container, cells, { columns, cursorChar = "\u28C0" } = {}) {
-  // Draw an 8-dot cell grid per character. Dot order in the grid (row-major, 2 cols):
-  // 1 4 / 2 5 / 3 6 / 7 8
-  const order = [0, 3, 1, 4, 2, 5, 6, 7];
-  const chars = [...(cells || "")];
-  const n = columns || chars.length;
-  const frag = document.createDocumentFragment();
-  for (let i = 0; i < n; i++) {
-    const ch = chars[i] || "\u2800";
-    const mask = ch.codePointAt(0) - 0x2800;
-    const cell = el("span", { class: "cell" + (ch === cursorChar && i === chars.lastIndexOf(cursorChar) ? " cursor" : "") });
-    for (const bit of order) cell.append(el("i", { class: mask & (1 << bit) ? "on" : "" }));
-    frag.append(cell);
-  }
-  container.replaceChildren(frag);
 }
 
 export const LOGO = `<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">

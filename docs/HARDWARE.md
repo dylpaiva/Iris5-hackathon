@@ -23,7 +23,7 @@ BRIDGE has to own the translator choice (so it can show contracted UEB and back-
 | **Bluetooth** | BRLTTY supports Bluetooth displays directly (`braille-device bluetooth:XX:XX:XX:XX:XX:XX`), NVDA does too. | Covered by the BRLTTY adapter. USB is more reliable for a live demo. |
 | Reverse-engineering a vendor protocol | | **Not done and not needed.** |
 
-**Decision:** BRIDGE translates with liblouis itself, then sends dot patterns to the display through BrlAPI. On Windows it can instead hand print text to NVDA. A simulator exists for development and for the audience, and is always labelled as such.
+**Decision:** BRIDGE translates with liblouis itself, then sends dot patterns to the display through BrlAPI. On Windows it can instead hand print text to NVDA. A virtual braille board (raised pins, routing keys, an 8-key Perkins deck) stands in for a display during development and demos, and is always labelled as virtual.
 
 ## 3. Recommended demo rig
 
@@ -49,7 +49,7 @@ braille-driver fs          # fs = Freedom Scientific Focus; hw = HumanWare; ht =
 braille-device usb:
 ```
 
-Then start BRIDGE. Within 3 seconds the braille screen shows **Braille display connected · <driver> via BRLTTY · 40 cells**. Unplugging flips it to **Not connected** and the simulator keeps working; plugging back in reconnects automatically.
+Then start BRIDGE. Within 3 seconds the braille screen shows **Braille display connected · <driver> via BRLTTY · 40 cells**. Unplugging flips it to **Not connected** and the virtual board keeps working; plugging back in reconnects automatically.
 
 **Desktop Linux note:** while BRIDGE is connected, it owns the display (BrlAPI tty mode). Stop BRIDGE to give it back to Orca or the console.
 

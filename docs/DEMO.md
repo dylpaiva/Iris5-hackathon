@@ -6,6 +6,7 @@
 * Window 1 (signer): `/signer`, external webcam pointed at the Deaf participant.
 * Window 2 (braille): `/braille` on the same screen or a second monitor, so the audience sees the on-screen mirror of the real display.
 * A phone filming the braille display's pins and the DeafBlind participant's hands.
+* **No display available?** Use the virtual braille board instead: click **Open board in its own window** on the braille screen and put that window on a tablet (touch chords work) or the projector. It's labelled "Virtual board, not hardware" on screen, so say so in the video too.
 * `.env` has a real `SIGN_SPEAK_API_KEY` (the header shows **Sign-Speak live**, not MOCK).
 
 ## Script (≈2:45)
@@ -26,5 +27,5 @@
 * **Problem / who it's for:** Deaf signers and DeafBlind braille readers usually can't talk directly without an interpreter or SSP, and Texas has no paid SSP program. BRIDGE gives them a direct, two-way channel for everyday conversations.
 * **What's new:** the whole app; the braille station (paging, compose, hardware fan-out); the Sign-Speak job pipeline with review-before-send and uncertainty flags; communication profiles.
 * **How Sign-Speak is used:** `POST /v1/sign/translations` (model `iris.5.glance`, base64 MP4 input, Idempotency-Key), `GET /v1/sign/translations/{id}` polling with backoff, `POST …/cancel` on timeout/cancel. IRIS 5 is the only path from signing to text.
-* **Technical verification:** repository with tests (49 incl. a live BRLTTY daemon), browser e2e script, demo video.
-* **Install for judges (free through Jan 5, 2027):** README "Run it". Mock mode works with no key; the braille simulator works with no hardware.
+* **Technical verification:** repository with tests (54 incl. a live BRLTTY daemon), browser e2e script, demo video.
+* **Install for judges (free through Jan 5, 2027):** README "Run it". Mock mode works with no key; the virtual braille board works with no hardware (touch, mouse or keyboard).

@@ -67,6 +67,10 @@ class InputBody(BaseModel):
     value: int | str | None = None
 
 
+class BoardBody(BaseModel):
+    columns: int
+
+
 class TextReplyBody(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
@@ -162,7 +166,7 @@ class Hub:
                 hw = self.station.hardware()
                 record["braille"] = ({"kind": "virtual" if hw[0].status().extra.get("virtual") else "hardware",
                                       "label": hw[0].status().label} if hw
-                                     else {"kind": "simulator", "label": "Simulated display"})
+                                     else {"kind": "simulator", "label": "Virtual braille board"})
             msg.delivered_to[p.id] = record
         await self.broadcast(room.id, {"type": "message", "message": msg.public()})
 
@@ -333,6 +337,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/braille", include_in_schema=False)
     async def braille_page():
         return FileResponse(static / "braille.html")
+
+    @app.get("/board", include_in_schema=False)
+    async def board_page():
+        return FileResponse(static / "board.html")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon():
@@ -517,11 +525,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/braille/input")
     async def braille_input(body: InputBody, who=Depends(station_owner)):
         allowed = {"dots", "space", "backspace", "enter", "char", "pan_left", "pan_right",
-                   "prev_message", "next_message", "top"}
+                   "prev_message", "next_message", "top", "route"}
         if body.type not in allowed:
             raise HTTPException(400, "unknown input event")
         if body.type == "dots" and not (isinstance(body.value, int) and 0 < body.value < 256):
             raise HTTPException(400, "dots must be a 1-255 mask")
+        if body.type == "route" and not (isinstance(body.value, int) and 0 <= body.value < hub.station.columns):
+            raise HTTPException(400, "route must be a cell index on the display")
         if body.type == "char" and not (isinstance(body.value, str) and len(body.value) == 1):
             raise HTTPException(400, "char must be one character")
         await hub.station.handle_event(InputEvent(body.type, body.value, source="web"))  # type: ignore[arg-type]
@@ -542,6 +552,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def braille_table(body: TableBody, who=Depends(station_owner)):
         try:
             hub.station.set_table(body.table)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        await hub.station.render()
+        return hub.station.snapshot()
+
+    @app.post("/api/braille/board")
+    async def braille_board(body: BoardBody, who=Depends(station_owner)):
+        """Resize the virtual braille board (ignored for layout while real hardware is connected)."""
+        try:
+            hub.station.set_columns(body.columns)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         await hub.station.render()

@@ -49,7 +49,7 @@ with sync_playwright() as p:
     shot(b, "01-home")
     b.get_by_role("button", name="Join conversation").click()
     b.wait_for_url("**/braille?*")
-    expect(b.locator("#devices")).to_contain_text("Simulated display")  # always listed
+    expect(b.locator("#devices")).to_contain_text("Virtual braille board")  # always listed
 
     # --- signer joins
     a.goto(BASE + "/")
@@ -77,7 +77,7 @@ with sync_playwright() as p:
     draft = a.locator("#draft")
     machine = draft.input_value()
     assert machine, "no translation text"
-    draft.fill(machine.replace("nice", "really nice"))
+    draft.fill(machine.rstrip() + " Really nice to meet you.")  # a correction, whatever the mock said
     a.keyboard.press("Control+Enter")
     expect(a.locator("#convo .msg")).to_have_count(1)
     expect(a.locator("#convo")).to_contain_text("display (")  # "braille display (X)" or "virtual display (TTY driver)" or "simulated braille display (no hardware)"
@@ -109,7 +109,7 @@ with sync_playwright() as p:
     expect(a.locator("#download")).to_be_enabled()
     with a.expect_download() as dl:
         a.locator("#download").click()
-    assert "really nice" in open(dl.value.path()).read()
+    assert "Really nice to meet you." in open(dl.value.path()).read()
 
     # --- reload keeps the same identity (token in sessionStorage), conversation intact
     a.reload()

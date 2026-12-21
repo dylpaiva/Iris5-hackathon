@@ -24,7 +24,8 @@ def join(role, name):
 sig_id, sig_tok = join("signer", "Axe Signer")
 brl_id, brl_tok = join("braille", "Axe Reader")
 pages = {"home": ("/", None), "signer": (f"/signer?room=a11y&pid={sig_id}", (sig_id, sig_tok)),
-         "braille": (f"/braille?room=a11y&pid={brl_id}", (brl_id, brl_tok))}
+         "braille": (f"/braille?room=a11y&pid={brl_id}", (brl_id, brl_tok)),
+         "board": ("/board?room=a11y", (brl_id, brl_tok))}
 total = 0
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
