@@ -36,6 +36,16 @@ One BRIDGE server runs next to the braille display (it owns the hardware). Every
 | `bridge/main.py` | HTTP + WebSocket API, job orchestration, delivery routing. |
 | `static/` | Three screens: home/profile, signer, braille. No build step. |
 
+## Hosting and braille stations
+
+BRIDGE is meant to be used from a hosted link (see the README's "Put it online"). That shapes two things:
+
+* **One braille station per room.** A station is a braille reader's display state: which message and page they're on, and the reply they're writing. Every room gets its own, so one server carries many conversations at once. The virtual board and the screen-reader reply box both work through the room's station.
+* **Hardware on the server is shared, one room at a time.** If the server itself has a display attached through BRLTTY or NVDA (kiosk mode, `BRIDGE_BRAILLE_ADAPTERS` includes `brlapi` or `nvda`), the first braille reader to join while it's free gets it. Readers in other rooms get a virtual station. When the kiosk reader leaves, the display goes back to "BRIDGE ready".
+* **Readers' own screen readers do their own braille.** A screen-reader user's display is driven by VoiceOver, JAWS or NVDA on their device, from the page's live region. BRIDGE never sees their hardware, which is what lets it work with any display those screen readers support.
+
+The hosted image (`Dockerfile`) installs liblouis and ffmpeg but not BRLTTY, and runs with `BRIDGE_BRAILLE_ADAPTERS=simulator`.
+
 ## Translation job lifecycle
 
 `transcoding → uploading → queued → in_progress → completed | failed | canceled | timeout`

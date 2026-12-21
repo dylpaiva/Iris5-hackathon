@@ -15,6 +15,7 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8001"
 OUT = os.path.join(os.path.dirname(__file__), "..", "tmp", "shots")
 os.makedirs(OUT, exist_ok=True)
 CHROME = os.environ.get("CHROME", "/usr/bin/google-chrome")
+ACCESS = os.environ.get("BRIDGE_ACCESS_CODE", "")  # set when the server requires an access code
 ROOM = f"board-{int(time.time())}"
 
 
@@ -50,6 +51,7 @@ with sync_playwright() as p:
         b.goto(BASE + "/")
         b.get_by_label("Your name").fill("Maria")
         b.get_by_label("Room code").fill(f"{ROOM}-{scheme}")
+        if ACCESS: b.get_by_label("Access code").fill(ACCESS)
         b.locator("label.role", has_text="I read braille").click()
         b.get_by_role("button", name="Join conversation").click()
         b.wait_for_url("**/braille**")

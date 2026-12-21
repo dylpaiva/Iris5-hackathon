@@ -5,6 +5,7 @@
     python scripts/a11y_check.py http://127.0.0.1:8000 /tmp/axe/node_modules/axe-core/axe.min.js
 """
 import json
+import os
 import sys
 import urllib.request
 
@@ -15,7 +16,7 @@ AXE = open(sys.argv[2]).read()
 
 
 def join(role, name):
-    req = urllib.request.Request(f"{BASE}/api/rooms/a11y/join", data=json.dumps({"name": name, "role": role}).encode(),
+    req = urllib.request.Request(f"{BASE}/api/rooms/a11y/join", data=json.dumps({"name": name, "role": role, "access_code": os.environ.get("BRIDGE_ACCESS_CODE", "")}).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
     d = json.load(urllib.request.urlopen(req))
     return d["participant"]["id"], d["token"]

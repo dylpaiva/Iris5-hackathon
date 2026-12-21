@@ -27,5 +27,5 @@
 * **Problem / who it's for:** Deaf signers and DeafBlind braille readers usually can't talk directly without an interpreter or SSP, and Texas has no paid SSP program. BRIDGE gives them a direct, two-way channel for everyday conversations.
 * **What's new:** the whole app; the braille station (paging, compose, hardware fan-out); the Sign-Speak job pipeline with review-before-send and uncertainty flags; communication profiles.
 * **How Sign-Speak is used:** `POST /v1/sign/translations` (model `iris.5.glance`, base64 MP4 input, Idempotency-Key), `GET /v1/sign/translations/{id}` polling with backoff, `POST …/cancel` on timeout/cancel. IRIS 5 is the only path from signing to text.
-* **Technical verification:** repository with tests (54 incl. a live BRLTTY daemon), browser e2e script, demo video.
+* **Technical verification:** repository with tests (57 incl. a live BRLTTY daemon), browser e2e script, demo video.
 * **Install for judges (free through Jan 5, 2027):** README "Run it". Mock mode works with no key; the virtual braille board works with no hardware (touch, mouse or keyboard).

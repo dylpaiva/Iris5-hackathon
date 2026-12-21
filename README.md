@@ -4,30 +4,63 @@
 
 BRIDGE is a prototype for the [Sign-Speak IRIS 5 Accessibility Hackathon](https://www.sign-speak.com/hackathon).
 
-A Deaf person signs a message to a camera. Sign-Speak's IRIS 5 API turns it into English, the signer checks it, and BRIDGE sends it to a refreshable braille display as contracted braille. The DeafBlind reader answers on the display's braille keys, and BRIDGE turns that back into English on the signer's screen. No interpreter has to be in the room, and nobody has to learn the other person's language.
+A Deaf person signs a message to a camera. Sign-Speak's IRIS 5 API turns it into English, the signer checks it, and BRIDGE sends it to the DeafBlind reader, who reads it in braille. The reader answers in braille, and BRIDGE shows that as English on the signer's screen. No interpreter has to be in the room, and nobody has to learn the other person's language.
 
-![The virtual braille board: raised pins, routing keys, and an 8-key Perkins keyboard](docs/screenshots/virtual-board.png)
+It's a web app. **Nobody installs anything.** The signer opens a link on a phone or laptop. The braille reader opens the same link on the computer or phone they already use with their screen reader (VoiceOver, JAWS or NVDA) and braille display.
 
-**Try it in two minutes, with no API key and no braille hardware:**
-
-```bash
-sudo apt install python3-louis liblouis-data ffmpeg python3-venv
-python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m bridge          # open http://127.0.0.1:8000 in two windows
-```
-
-Join one window as **I sign (ASL)** and the other as **I read braille**, with the same room code. Without a key, translations come from a clearly labelled MOCK mode. Without a display, the braille reader uses the virtual braille board.
+![The braille reader's screen: the latest message, a reply box for screen-reader users, and the virtual braille board](docs/screenshots/braille-screen-reader.png)
 
 ```
- Deaf signer                          BRIDGE server                                DeafBlind reader
- ───────────                          ─────────────                                ────────────────
+ Deaf signer (any browser)            BRIDGE server (hosted)                          DeafBlind reader (any browser)
+ ─────────────────────────            ──────────────────────                          ──────────────────────────────
  signs to camera ──video──▶ ffmpeg ──▶ Sign-Speak IRIS 5 (async job, polled)
                                          │ English text
  reviews/corrects ◀── draft ─────────────┘
- presses Send ─────────────▶ router ──▶ liblouis (UEB Grade 2) ──▶ BrlAPI ──▶ BRLTTY ──▶ refreshable display
-                                                                                             │ braille keys
- reads English ◀────────────── router ◀── liblouis back-translation ◀── BrlAPI ◀──────────────┘
+ presses Send ─────────────▶ room ─────▶ the page announces it ──▶ their screen reader ──▶ their braille display
+                                         (and liblouis braille on the virtual board)
+ reads English ◀──────────── room ◀───── reply box ◀── their screen reader's braille input ◀── braille keys
 ```
+
+## Put it online (about 10 minutes, free)
+
+BRIDGE comes with a `Dockerfile` and a `render.yaml`, so [Render](https://render.com) can build it straight from this repository.
+
+1. Sign up at render.com with your GitHub account.
+2. Choose **New** > **Blueprint**, then pick this repository. Render reads `render.yaml`.
+3. Render asks for two values:
+   * `SIGN_SPEAK_API_KEY`: your key, starting `s8k_sk_`. Leave it empty to run in the labelled MOCK mode.
+   * `BRIDGE_ACCESS_CODE`: a word people must type to join, for example `coffee-42`. This stops strangers who find the link from spending your Sign-Speak credit. Use one.
+4. Press **Apply**. After a few minutes you get a link like `https://bridge-xxxx.onrender.com`.
+
+To have a conversation, send both people the link, the access code and a room code you choose (for example `sven`).
+
+* **Signer:** open the link, choose **I sign (ASL)**, and allow the camera. Phones work because Render serves HTTPS.
+* **Braille reader:** open the link with your screen reader running and your braille display connected as usual, then choose **I read braille**. New messages are announced, and your screen reader puts them on your display. Type your reply in the reply box with your display's braille keys and press Enter.
+* **No display handy?** The braille screen also has a virtual braille board with raised pins and an 8-key Perkins keyboard. See [below](#the-virtual-braille-board).
+
+Things to know about the free plan:
+
+* It sleeps after 15 minutes without visitors. The first visit after that takes about a minute.
+* Conversations live only in the server's memory. A restart or a sleep wipes them, which is also how BRIDGE keeps your data from piling up.
+* Keep it to one instance. Rooms aren't shared between servers.
+* Credit guards, all adjustable in Render's Environment tab: `BRIDGE_MAX_CLIP_SECONDS` (30, the longest recording sent for translation) and `BRIDGE_MAX_TRANSLATIONS_PER_HOUR` (30, for the whole server).
+
+**Any other Docker host** (Fly.io, a VPS, your own PC) works the same way:
+
+```bash
+docker build -t bridge .
+docker run -p 8000:8000 -e SIGN_SPEAK_API_KEY=s8k_sk_... -e BRIDGE_ACCESS_CODE=coffee-42 bridge
+```
+
+## Two ways to connect a braille display
+
+| | **Your own screen reader (main way)** | **Display plugged into the BRIDGE computer (kiosk)** |
+|---|---|---|
+| Who it suits | Braille readers who already use their display every day | A front desk, a demo table, or someone without a screen reader set up |
+| What runs where | BRIDGE is hosted. The reader uses VoiceOver (iPhone, iPad, Mac), JAWS or NVDA (Windows) on their own device | BRIDGE runs on a Linux PC or Raspberry Pi with BRLTTY, and the display is on its USB or Bluetooth |
+| Braille translation | The reader's screen reader, with their own settings (contracted or not, their language) | BRIDGE's liblouis, UEB Grade 2 by default |
+| Reading and replying | Messages are announced into a live region. Replies go in a plain text box | BRIDGE drives the display directly: paging, thumb keys, routing keys, and dot 8 to send |
+| Setup | Nothing beyond the link | See [Run it on Linux](#run-it-on-linux-kiosk-mode-or-development) and [docs/HARDWARE.md](docs/HARDWARE.md) |
 
 ## What works today (verified in this repo)
 
@@ -42,22 +75,24 @@ Join one window as **I sign (ASL)** and the other as **I read braille**, with th
 | **Output to a braille display through BRLTTY/BrlAPI** | ✅ Working with BRLTTY's software display driver, ⚠️ **not yet tried on a physical display** | `tests/test_brlapi_integration.py` starts a real BRLTTY daemon and checks the cells it renders |
 | **Braille keys from the display back into BRIDGE** | ✅ Working through BRLTTY | Same test: keys pressed on the BRLTTY display arrive in BRIDGE's reply buffer |
 | NVDA (Windows) adapter | ⚠️ Written against NVDA's documented Controller Client API, **untested** | No Windows machine available |
-| Screen-reader path (NVDA/JAWS/VoiceOver read the page and type replies) | ✅ Built with live regions and a plain reply box | axe-core scan: 0 WCAG 2.1 AA violations, light and dark |
+| Screen-reader path (VoiceOver/JAWS/NVDA read the page and type replies): **the main way in** | ✅ Built with live regions and a plain reply box, first on the braille screen. ⚠️ **Not yet tried with a real screen reader and display** | axe-core scan: 0 WCAG 2.1 AA violations, light and dark; browser e2e sends a reply through the box |
+| Hosting: Docker image, Render blueprint, one braille station per room, access code, credit guards | ✅ Image built and run the way Render runs it (`PORT`, non-root user); full conversation passes against it. ⚠️ **Not deployed to Render yet** | `docker build`, then `scripts/e2e_browser.py` and `scripts/board_check.py` against the container |
 | **Virtual braille board** (stand-in for a display): raised 8-dot pins, cursor routing key over every cell, thumb pan keys, 8-key Perkins deck with space bar, sizes 14/20/32/40/80, pop-out window for a tablet or projector | ✅ Working, always labelled "Virtual board, not hardware" with a dashed outline | `scripts/board_check.py` (chords with several fingers at once, sticky dots with a mouse, routing, space chords, resize, pop-out), API and station tests |
-| Full two-way conversation | ✅ Working end to end in Chrome, through a real BRLTTY daemon | `scripts/e2e_browser.py` |
+| Full two-way conversation | ✅ Working end to end in Chrome, both hosted-style (container) and through a real BRLTTY daemon | `scripts/e2e_browser.py` |
 
 ## Why this stack
 
-* **Python 3.12 + FastAPI on the server.** The two pieces that matter most for real hardware, **liblouis** (braille translation) and **BrlAPI** (BRLTTY's client API that talks to 50+ display families over USB, Bluetooth and serial), both ship official Python bindings. Putting them in the server means one process owns the display, the translation and the Sign-Speak key.
+* **A web app first.** DeafBlind braille readers already have a screen reader and display set up the way they like it. Meeting them in a browser means no install, no new hardware, and no Linux.
+* **Python 3.12 + FastAPI on the server.** **liblouis** (braille translation) and **BrlAPI** (BRLTTY's client API that talks to 50+ display families over USB, Bluetooth and serial) both ship official Python bindings, which powers the virtual board and the optional kiosk mode. The server also keeps the Sign-Speak key away from browsers.
 * **Plain HTML, CSS and ES modules in the browser, no build step.** Semantic HTML is the most reliable thing for screen readers, there's nothing to compile on the demo machine, and judges can read the source.
 * **WebSockets** push job progress, messages and the live braille display state to every screen.
 * **ffmpeg** turns whatever the browser records into a small MP4 that Sign-Speak's docs show working.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and [docs/HARDWARE.md](docs/HARDWARE.md) for the braille research and setup.
 
-## Run it
+## Run it on Linux (kiosk mode or development)
 
-Linux (Ubuntu/Debian/Raspberry Pi OS) is the recommended demo platform, because BRLTTY is native there.
+Only needed to develop BRIDGE, or to drive a braille display plugged into the BRIDGE computer itself. Ubuntu, Debian and Raspberry Pi OS work best, because BRLTTY is native there.
 
 ```bash
 # 1. System packages: braille stack + video tools
@@ -90,7 +125,7 @@ scripts/make_cert.sh                            # self-signed cert for this mach
 .venv/bin/python -m bridge --https --host 0.0.0.0
 ```
 
-**Windows:** the app runs (mock mode, simulator, NVDA adapter), but liblouis needs extra setup there. The fastest path to a working demo on Windows is WSL2 plus `usbipd-win` to pass the display through, or a Raspberry Pi. Both are covered in [docs/HARDWARE.md](docs/HARDWARE.md).
+**Windows:** for everyday use, use the hosted link with NVDA or JAWS. To run the server itself on Windows, use Docker Desktop (see above) or WSL2. liblouis needs extra setup natively. The fastest path to a working demo on Windows is WSL2 plus `usbipd-win` to pass the display through, or a Raspberry Pi. Both are covered in [docs/HARDWARE.md](docs/HARDWARE.md).
 
 ## Check the live Sign-Speak API with your key
 
@@ -120,7 +155,7 @@ It is always labelled **Virtual board, not hardware** and has a dashed outline. 
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest                                  # 54 tests, includes a live BRLTTY daemon
+.venv/bin/python -m pytest                                  # 57 tests, includes a live BRLTTY daemon
 .venv/bin/python scripts/e2e_browser.py http://127.0.0.1:8000   # two Chrome windows, full conversation
 .venv/bin/python scripts/board_check.py http://127.0.0.1:8001  # virtual board (server started with BRIDGE_BRAILLE_ADAPTERS=simulator)
 npm i --prefix /tmp/axe axe-core@4 && .venv/bin/python scripts/a11y_check.py http://127.0.0.1:8000 /tmp/axe/node_modules/axe-core/axe.min.js
@@ -136,7 +171,8 @@ npm i --prefix /tmp/axe axe-core@4 && .venv/bin/python scripts/a11y_check.py htt
 * **Access:** joining gives each browser tab a secret token (kept in `sessionStorage`, never in a URL). Every API call and the WebSocket need it, so knowing a room code or someone's id isn't enough to read or post. Braille controls only work for the braille participant. The token header also blocks cross-site request forgery.
 * **Hardening:** strict Content-Security-Policy (no inline scripts or styles, no third-party hosts; the font is self-hosted), uploads must be real MP4/WebM, and ffmpeg is pinned to that demuxer with local-file I/O only.
 * **Secrets:** the Sign-Speak key stays on the server; `/api/config` only says whether one is set.
-* **Still a prototype:** run it on a trusted network. Room codes aren't passwords, and there are no user accounts. See [docs/AUDIT.md](docs/AUDIT.md).
+* **Public links:** set `BRIDGE_ACCESS_CODE` so only people you've told can join. Recordings over `BRIDGE_MAX_CLIP_SECONDS` are refused before they reach Sign-Speak, and the whole server stops sending after `BRIDGE_MAX_TRANSLATIONS_PER_HOUR` in an hour.
+* **Still a prototype:** there are no user accounts. Room codes aren't passwords, so use the access code on any public link, and pick room codes that are hard to guess. See [docs/AUDIT.md](docs/AUDIT.md).
 
 ## Not a replacement for interpreters
 
@@ -148,9 +184,9 @@ Automated sign recognition can miss or misread signs. BRIDGE makes the signer re
 |---|---|---|
 | ![](docs/screenshots/04-review.png) | ![](docs/screenshots/05-braille-received.png) | ![](docs/screenshots/07-signer-got-reply.png) |
 
-| Writing a reply on the braille keys | Virtual board in its own window |
-|---|---|
-| ![](docs/screenshots/06-braille-composing.png) | ![](docs/screenshots/virtual-board-popout.png) |
+| Writing a reply on the braille keys | Virtual board in its own window | Start page |
+|---|---|---|
+| ![](docs/screenshots/06-braille-composing.png) | ![](docs/screenshots/virtual-board-popout.png) | ![](docs/screenshots/01-home.png) |
 
 ## Project layout
 
@@ -168,6 +204,7 @@ static/                Plain HTML/CSS/JS pages: start, signer, braille station, 
 tests/                 pytest: API, Sign-Speak contract, braille, station, live BRLTTY daemon
 scripts/               BRLTTY test display, browser end-to-end, board check, accessibility scan, live API smoke test
 docs/                  ARCHITECTURE, HARDWARE (braille research and setup), DEMO (video script), AUDIT
+Dockerfile, render.yaml  Hosting: the image, and Render's one-click blueprint
 ```
 
 ## Credits

@@ -15,6 +15,7 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
 OUT = os.path.join(os.path.dirname(__file__), "..", "tmp", "shots")
 os.makedirs(OUT, exist_ok=True)
 CHROME = os.environ.get("CHROME", "/usr/bin/google-chrome")
+ACCESS = os.environ.get("BRIDGE_ACCESS_CODE", "")  # set when the server requires an access code
 
 
 def shot(page, name):
@@ -45,6 +46,7 @@ with sync_playwright() as p:
     b.goto(BASE + "/")
     b.get_by_label("Your name").fill("Sam")
     b.get_by_label("Room code").fill(ROOM)
+    if ACCESS: b.get_by_label("Access code").fill(ACCESS)
     b.locator("label.role", has_text="I read braille").click()
     shot(b, "01-home")
     b.get_by_role("button", name="Join conversation").click()
@@ -55,6 +57,7 @@ with sync_playwright() as p:
     a.goto(BASE + "/")
     a.get_by_label("Your name").fill("Dylan")
     a.get_by_label("Room code").fill(ROOM)
+    if ACCESS: a.get_by_label("Access code").fill(ACCESS)
     a.locator("label.role", has_text="I sign (ASL)").click()
     a.get_by_role("button", name="Join conversation").click()
     a.wait_for_url("**/signer?*")
@@ -99,6 +102,11 @@ with sync_playwright() as p:
     expect(a.locator("#convo")).to_contain_text("Yes")
     expect(a.locator("#convo")).to_contain_text("Braille keyboard")
     shot(a, "07-signer-got-reply")
+
+    # --- the screen-reader path: VoiceOver/JAWS/NVDA braille input types text into the reply box
+    b.locator("#reply").fill("Thanks, see you there.")
+    b.locator("#reply").press("Enter")
+    expect(a.locator("#convo")).to_contain_text("Thanks, see you there.")
     shot(b, "08-braille-after-send")
 
     # --- privacy: transcript needs both people to agree
@@ -113,7 +121,7 @@ with sync_playwright() as p:
 
     # --- reload keeps the same identity (token in sessionStorage), conversation intact
     a.reload()
-    expect(a.locator("#convo .msg")).to_have_count(2)
+    expect(a.locator("#convo .msg")).to_have_count(3)
 
     # --- leave
     b.locator("#leave").click()
