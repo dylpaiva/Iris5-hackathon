@@ -199,13 +199,21 @@ def test_security_headers(client):
     assert client.get("/api/config").headers["cache-control"] == "no-store"
 
 
-def test_braille_station_cant_be_hijacked(client):
-    b, hb, tb = join(client, "r6", "Reader", "braille")
+def test_one_braille_reader_per_room_but_every_room_gets_a_station(client):
+    _, hb, tb = join(client, "r6", "Reader", "braille")
     with client.websocket_connect(f"/ws/r6?token={tb}"):
-        r = client.post("/api/rooms/r7/join", json={"name": "Other", "role": "braille"})
+        r = client.post("/api/rooms/r6/join", json={"name": "Other", "role": "braille"})
         assert r.status_code == 409 and "Reader" in r.json()["detail"]
-    # once the owner is gone, someone else can take it
-    assert client.post("/api/rooms/r7/join", json={"name": "Other", "role": "braille"}).status_code == 200
+        # a braille reader in another room gets their own station at the same time
+        _, ha7, _ = join(client, "r7", "Signer7", "signer")
+        _, hb7, _ = join(client, "r7", "Reader7", "braille")
+        client.post("/api/rooms/r7/messages", json={"text": "Only for room seven."}, headers=ha7)
+        st7 = client.get("/api/braille", headers=hb7).json()["station"]
+        st6 = client.get("/api/braille", headers=hb).json()["station"]
+        assert "seven" in st7["current"]["text"] and st6["current"] is None
+        assert st7["devices"][0]["kind"] == "simulator" and not st7["hardware_connected"]
+    # once the owner is gone, someone else in the room can take over
+    assert client.post("/api/rooms/r6/join", json={"name": "Other", "role": "braille"}).status_code == 200
 
 
 def test_virtual_board_routing_keys_and_size(client):
@@ -226,3 +234,73 @@ def test_virtual_board_routing_keys_and_size(client):
     # routing outside the display is refused
     assert client.post("/api/braille/input", json={"type": "route", "value": 20}, headers=hb).status_code == 400
     assert client.get("/board").status_code == 200
+
+
+def test_server_display_belongs_to_one_room_at_a_time():
+    """A display attached to the server (kiosk) goes to the first braille reader; others get virtual stations."""
+    from bridge.braille.devices import REGISTRY, BrailleAdapter, DeviceStatus
+
+    class FakeDisplay(BrailleAdapter):
+        name, kind = "fake", "hardware"
+        shown: list = []
+
+        def status(self):
+            return DeviceStatus(adapter="fake", kind="hardware", connected=True, label="Fake 40", columns=40, rows=1,
+                                can_display=True, can_input=True)
+
+        async def start(self): ...
+        async def stop(self): ...
+
+        async def show(self, cells, text):
+            FakeDisplay.shown.append(text)
+
+    REGISTRY["fake"] = FakeDisplay
+    try:
+        app = create_app(Settings(signspeak_mode="mock", braille_adapters=("fake", "simulator")))
+        with TestClient(app) as c:
+            _, h1, t1 = join(c, "k1", "Kiosk", "braille")
+            _, hs, _ = join(c, "k1", "Sig", "signer")
+            with c.websocket_connect(f"/ws/k1?token={t1}"):
+                _, h2, _ = join(c, "k2", "Remote", "braille")
+                assert c.get("/api/braille", headers=h1).json()["station"]["hardware_connected"]
+                assert not c.get("/api/braille", headers=h2).json()["station"]["hardware_connected"]
+                c.post("/api/rooms/k1/messages", json={"text": "To the kiosk."}, headers=hs)
+                assert any("To the kiosk." in t for t in FakeDisplay.shown)
+            c.post("/api/rooms/k1/leave", headers=h1)
+            assert FakeDisplay.shown[-1] == "BRIDGE ready"   # display cleared when its reader leaves
+    finally:
+        REGISTRY.pop("fake", None)
+
+
+def test_access_code_and_translation_cap(sample_video):
+    app = create_app(Settings(signspeak_mode="mock", braille_adapters=("simulator",), access_code="sven-demo",
+                              max_translations_per_hour=1))
+    app.state.hub.backend = MockSignSpeak(latency_s=0.1)
+    with TestClient(app) as c:
+        assert c.get("/api/config").json()["access_code_required"] is True
+        assert c.post("/api/rooms/ac/join", json={"name": "X", "role": "signer"}).status_code == 403
+        assert c.post("/api/rooms/ac/join", json={"name": "X", "role": "signer", "access_code": "nope"}).status_code == 403
+        r = c.post("/api/rooms/ac/join", json={"name": "X", "role": "signer", "access_code": "sven-demo"})
+        assert r.status_code == 200
+        d = r.json()
+        h = {"X-Bridge-Token": d["token"]}
+        # a page reload rejoins with the token, no code needed
+        again = c.post("/api/rooms/ac/join", json={"name": "X", "role": "signer", "participant_id": d["participant"]["id"],
+                                                    "token": d["token"]})
+        assert again.status_code == 200
+        files = {"video": ("clip.webm", sample_video, "video/webm")}
+        job = c.post("/api/rooms/ac/translations", files=files, headers=h).json()
+        wait_job(c, job["id"], h)
+        r = c.post("/api/rooms/ac/translations", files=files, headers=h)
+        assert r.status_code == 429 and "limit" in r.json()["detail"]
+
+
+def test_long_recordings_are_refused_before_sign_speak(sample_video):
+    app = create_app(Settings(signspeak_mode="mock", braille_adapters=("simulator",), max_clip_seconds=1))
+    backend = app.state.hub.backend = MockSignSpeak(latency_s=0.1)
+    with TestClient(app) as c:
+        _, h, _ = join(c, "long", "X", "signer")
+        job = c.post("/api/rooms/long/translations", files={"video": ("clip.webm", sample_video, "video/webm")}, headers=h).json()
+        done = wait_job(c, job["id"], h)
+        assert done["status"] == "failed" and "seconds" in done["error"]
+        assert not backend._jobs  # nothing was sent for translation

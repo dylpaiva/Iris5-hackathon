@@ -6,17 +6,24 @@ Access model (prototype, LAN use):
   WebSocket). Participant ids are public (other people see them); tokens never are.
 * The custom header also blocks cross-site request forgery: a hostile web page can't
   make a browser send it.
-* Braille controls only work for the participant who currently owns the braille station.
+* Braille controls only work for the participant who owns that room's braille station.
+* Every room gets its own braille station (display state + reply buffer), so one hosted
+  server can carry many conversations. A braille display attached to the server itself
+  (BRLTTY/NVDA, the kiosk setup) belongs to one room at a time: the first braille reader
+  to join while it is free. Everyone else gets their room's own virtual station, and
+  reads with their own screen reader and display or the virtual board.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import re
 import time
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
@@ -49,6 +56,7 @@ class JoinBody(BaseModel):
     outputs: list[str] | None = None
     participant_id: str | None = None
     token: str | None = None
+    access_code: str = Field("", max_length=200)
 
 
 class MessageBody(BaseModel):
@@ -88,6 +96,13 @@ class TranslateBody(BaseModel):
     table: str | None = None
 
 
+@dataclass
+class StationSlot:
+    station: BrailleStation
+    participant_id: str
+    shared: bool  # True for the server's hardware station, which outlives the room
+
+
 class Hub:
     """Shared state for one BRIDGE server process."""
 
@@ -98,9 +113,13 @@ class Hub:
         self.jobs: dict[str, TranslationJob] = {}
         self.tasks: dict[str, asyncio.Task] = {}
         self.translator = BrailleTranslator(settings.braille_table)
-        self.station = BrailleStation(self.translator, settings.braille_adapters)
-        self.station_room: str | None = None
-        self.station_participant: str | None = None
+        # The station that owns any braille hardware attached to this server (kiosk mode).
+        # None when only the virtual board is configured, e.g. on a hosted server.
+        local = tuple(a for a in settings.braille_adapters if a != "simulator")
+        self.hw_station: BrailleStation | None = (
+            BrailleStation(self.translator, settings.braille_adapters) if local else None)
+        self.stations: dict[str, StationSlot] = {}
+        self.recent_translations: list[float] = []  # start times, for the hourly cap
         self.backend = (LiveSignSpeak(settings.signspeak_api_key, settings.signspeak_base_url)
                         if settings.effective_signspeak_mode == "live" else MockSignSpeak())
 
@@ -123,8 +142,64 @@ class Hub:
                         return room, p
         raise HTTPException(401, "Your session has expired. Rejoin from the start page.")
 
+    def slot(self, room_id: str) -> StationSlot | None:
+        return self.stations.get(room_id)
+
     def is_station(self, room: Room, p: Participant) -> bool:
-        return room.id == self.station_room and p.id == self.station_participant
+        slot = self.stations.get(room.id)
+        return bool(slot and slot.participant_id == p.id)
+
+    def hw_owner(self) -> tuple[str, StationSlot] | None:
+        for rid, slot in self.stations.items():
+            if slot.shared:
+                return rid, slot
+        return None
+
+    def _bind(self, room_id: str, station: BrailleStation) -> None:
+        async def on_send(text: str, cells: str) -> None:
+            await self.on_station_send(room_id, text, cells)
+
+        async def on_state(snap: dict) -> None:
+            await self.on_station_state(room_id, snap)
+
+        station.on_send, station.on_state = on_send, on_state
+
+    async def claim_station(self, room: Room, p: Participant) -> StationSlot:
+        """Give this braille reader their room's station (hardware if it's free, else virtual)."""
+        slot = self.stations.get(room.id)
+        if slot and slot.participant_id == p.id:
+            return slot
+        if slot:
+            await self.release_station(room.id)
+        owner = self.hw_owner()
+        if self.hw_station and (owner is None or not self._online(*owner)):
+            if owner:
+                await self.release_station(owner[0])
+            station, shared = self.hw_station, True
+            station.reset()
+        else:
+            station, shared = BrailleStation(self.translator, ("simulator",)), False
+            await station.start()
+        self._bind(room.id, station)
+        slot = self.stations[room.id] = StationSlot(station, p.id, shared)
+        await station.render()
+        return slot
+
+    async def release_station(self, room_id: str) -> None:
+        slot = self.stations.pop(room_id, None)
+        if not slot:
+            return
+        slot.station.reset()
+        if slot.shared:
+            slot.station.on_send = slot.station.on_state = None
+            await slot.station.render()  # the physical display goes back to "BRIDGE ready"
+        else:
+            await slot.station.stop()
+
+    def _online(self, room_id: str, slot: StationSlot) -> bool:
+        room = self.rooms.get(room_id)
+        p = room.participants.get(slot.participant_id) if room else None
+        return bool(p and p.online)
 
     # -- sockets -------------------------------------------------------------------------
     async def _send(self, room_id: str, payload: dict, only: str | None = None) -> None:
@@ -150,46 +225,49 @@ class Hub:
 
     # -- delivery ----------------------------------------------------------------------
     async def deliver(self, room: Room, msg) -> None:
+        slot = self.stations.get(room.id)
         for p in room.participants.values():
             station = self.is_station(room, p)
             if p.id == msg.author_id or not (p.online or station):
                 continue
             record: dict[str, Any] = {"outputs": list(p.outputs)}
-            if "braille_display" in p.outputs and station:
+            if "braille_display" in p.outputs and station and slot:
                 notes = []
                 tr = msg.translation or {}
                 if tr.get("mode") == "mock":
                     notes.append("mock translation")
                 if (tr.get("assessment") or {}).get("uncertain") and not msg.edited:
                     notes.append("translation may be incomplete")
-                await self.station.deliver(msg.id, msg.author_name, msg.text, "; ".join(notes))
-                hw = self.station.hardware()
+                await slot.station.deliver(msg.id, msg.author_name, msg.text, "; ".join(notes))
+                hw = slot.station.hardware()
                 record["braille"] = ({"kind": "virtual" if hw[0].status().extra.get("virtual") else "hardware",
                                       "label": hw[0].status().label} if hw
                                      else {"kind": "simulator", "label": "Virtual braille board"})
             msg.delivered_to[p.id] = record
         await self.broadcast(room.id, {"type": "message", "message": msg.public()})
 
-    async def on_station_send(self, text: str, cells: str) -> None:
-        if not self.station_room or not self.station_participant:
-            log.warning("braille input with no braille participant joined; dropped")
-            return
-        room = self.rooms.get(self.station_room)
-        author = room.participants.get(self.station_participant) if room else None
+    async def on_station_send(self, room_id: str, text: str, cells: str) -> None:
+        slot = self.stations.get(room_id)
+        room = self.rooms.get(room_id)
+        author = room.participants.get(slot.participant_id) if room and slot else None
         if not author:
+            log.warning("braille input with no braille participant in room; dropped")
             return
         msg = room.add_message(author, text, "braille_keys", braille_cells=cells)
         await self.deliver(room, msg)
 
-    async def on_station_state(self, snap: dict) -> None:
-        # Only the room that owns the station sees what's on the display.
-        if self.station_room:
-            await self.broadcast(self.station_room, {"type": "braille", "station": snap,
-                                                     "participant_id": self.station_participant})
+    async def on_station_state(self, room_id: str, snap: dict) -> None:
+        # Only the room that owns the station sees what's on its display.
+        slot = self.stations.get(room_id)
+        if slot:
+            await self.broadcast(room_id, {"type": "braille", "station": snap, "participant_id": slot.participant_id})
 
     def hardware_summary(self) -> list[dict]:
         """Device status without any conversation content (safe for the start page)."""
-        return [a.status().public() for a in self.station.adapters]
+        if self.hw_station:
+            return [a.status().public() for a in self.hw_station.adapters]
+        from .braille.devices import SimulatorAdapter
+        return [SimulatorAdapter().status().public()]
 
     # -- translation jobs ------------------------------------------------------------------
     async def job_update(self, job: TranslationJob) -> None:
@@ -203,6 +281,11 @@ class Hub:
             video, mime, seconds = await normalise_video(raw)
             del raw
             job.video_seconds = seconds
+            limit = self.settings.max_clip_seconds
+            if limit and seconds and seconds > limit + 0.5:
+                # refuse before anything is sent, so a long recording never costs credit
+                raise UnsupportedVideo(f"This recording is {seconds:.0f} seconds. Keep each message under "
+                                       f"{limit:.0f} seconds and send longer things in parts.")
             job.status = "uploading"
             await self.job_update(job)
             room = self.rooms.get(job.room_id)
@@ -266,7 +349,8 @@ class Hub:
                 if job.status in JOB_END and job.finished_at and now - job.finished_at > JOB_TTL_S:
                     self.jobs.pop(jid, None)
             for rid, room in list(self.rooms.items()):
-                if not self.sockets.get(rid) and rid != self.station_room and now - room.last_activity > ROOM_IDLE_TTL_S:
+                if not self.sockets.get(rid) and now - room.last_activity > ROOM_IDLE_TTL_S:
+                    await self.release_station(rid)
                     self.rooms.pop(rid, None)
                     self.sockets.pop(rid, None)
 
@@ -277,9 +361,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        hub.station.on_send = hub.on_station_send
-        hub.station.on_state = hub.on_station_state
-        await hub.station.start()
+        if hub.hw_station:
+            await hub.hw_station.start()
         janitor = asyncio.create_task(hub.janitor())
         log.info("Sign-Speak mode: %s (model %s)", settings.effective_signspeak_mode, settings.signspeak_model)
         yield
@@ -288,7 +371,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for t in pending:
             t.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
-        await hub.station.stop()
+        for rid in list(hub.stations):
+            await hub.release_station(rid)
+        if hub.hw_station:
+            await hub.hw_station.stop()
         await hub.backend.aclose()
 
     app = FastAPI(title="BRIDGE", lifespan=lifespan)
@@ -313,11 +399,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def me(x_bridge_token: str | None = Header(default=None)) -> tuple[Room, Participant]:
         return hub.who(x_bridge_token)
 
-    def station_owner(who: tuple[Room, Participant] = Depends(me)) -> tuple[Room, Participant]:
+    def station_owner(who: tuple[Room, Participant] = Depends(me)) -> BrailleStation:
         room, p = who
         if not hub.is_station(room, p):
             raise HTTPException(403, "Only the braille participant can use the braille controls.")
-        return who
+        return hub.stations[room.id].station
 
     def own_room(room_id: str, who: tuple[Room, Participant]) -> Room:
         room, _ = who
@@ -362,15 +448,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # -- api: rooms --------------------------------------------------------------------------
     @app.post("/api/rooms/{room_id}/join")
     async def join(room_id: str, body: JoinBody):
+        existing = hub.rooms.get(room_id.lower())
+        known = existing.participants.get(body.participant_id or "") if existing else None
+        rejoining = bool(known and body.token and hmac.compare_digest(known.token, body.token))
+        if settings.access_code and not rejoining and not hmac.compare_digest(
+                body.access_code.strip().encode(), settings.access_code.encode()):
+            raise HTTPException(403, "That access code isn't right. Ask the person who set up this BRIDGE for it.")
         room = hub.room(room_id, create=True)
         wants_braille = "braille_display" in (body.outputs or PRESETS.get(body.role, {}).get("outputs", []))
-        if wants_braille and hub.station_room and hub.station_participant:
-            owner_room = hub.rooms.get(hub.station_room)
-            owner = owner_room.participants.get(hub.station_participant) if owner_room else None
+        slot = hub.stations.get(room.id)
+        if wants_braille and slot:
+            owner = room.participants.get(slot.participant_id)
             is_owner = owner and body.participant_id == owner.id and body.token == owner.token
             if owner and owner.online and not is_owner:
-                raise HTTPException(409, f"The braille display is already in use by {owner.name}. "
-                                         "Ask them to press Leave first.")
+                raise HTTPException(409, f"{owner.name} is already the braille reader in this room. "
+                                         "BRIDGE supports one braille reader per conversation for now.")
         p = room.participants.get(body.participant_id or "")
         if p and body.token != p.token:
             p = None  # an id alone never lets you become someone
@@ -382,16 +474,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 p.outputs = [o for o in body.outputs if o in OUTPUTS] or p.outputs
         else:
             p = room.add_participant(body.name, body.role, body.input, body.outputs)
-        if "braille_display" in p.outputs:
-            if hub.station_room != room.id or hub.station_participant != p.id:
-                hub.station.reset()
-            hub.station_room, hub.station_participant = room.id, p.id
-            await hub.station.render()
+        slot = await hub.claim_station(room, p) if "braille_display" in p.outputs else None
         room.last_activity = time.time()
         await hub.room_changed(room)
         return {"participant": p.public(), "token": p.token, "room": room.snapshot(),
-                "station": hub.station.snapshot() if hub.station_room == room.id else None,
-                "station_participant": hub.station_participant if hub.station_room == room.id else None}
+                "station": slot.station.snapshot() if slot else None,
+                "station_participant": slot.participant_id if slot else None}
 
     @app.get("/api/rooms/{room_id}")
     async def get_room(room_id: str, who=Depends(me)):
@@ -402,9 +490,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         room = own_room(room_id, who)
         _, p = who
         if hub.is_station(room, p):
-            hub.station_room = hub.station_participant = None
-            hub.station.reset()
-            await hub.station.render()
+            await hub.release_station(room.id)
         if not any(m.author_id == p.id for m in room.messages):
             room.participants.pop(p.id, None)
         else:
@@ -449,9 +535,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def clear_room(room_id: str, who=Depends(me)):
         room = own_room(room_id, who)
         room.clear()
-        if hub.station_room == room.id:
-            hub.station.reset()
-            await hub.station.render()
+        slot = hub.stations.get(room.id)
+        if slot:
+            slot.station.reset()
+            await slot.station.render()
         await hub.room_changed(room)
         return {"ok": True}
 
@@ -477,6 +564,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _, p = who
         if any(j.participant_id == p.id and j.status not in JOB_END for j in hub.jobs.values()):
             raise HTTPException(429, "You already have a translation in progress. Wait for it or cancel it.")
+        cap = settings.max_translations_per_hour
+        now = time.time()
+        hub.recent_translations = [t for t in hub.recent_translations if now - t < 3600]
+        if cap and len(hub.recent_translations) >= cap:
+            raise HTTPException(429, "This BRIDGE server has reached its translation limit for the hour. "
+                                     "Type your message for now, or try again later.")
         try:
             raw = await video.read(MAX_UPLOAD + 1)
         finally:
@@ -494,6 +587,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job = TranslationJob(id="job_" + uuid.uuid4().hex[:12], room_id=room.id, participant_id=p.id,
                              mode=hub.backend.mode, model=settings.signspeak_model)
         hub.jobs[job.id] = job
+        hub.recent_translations.append(now)
         hub.tasks[job.id] = asyncio.create_task(hub.run_job(job, raw))
         return job.public()
 
@@ -519,63 +613,63 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # -- api: braille --------------------------------------------------------------------------
     @app.get("/api/braille")
-    async def braille_state(who=Depends(station_owner)):
-        return {"station": hub.station.snapshot(), "participant_id": hub.station_participant}
+    async def braille_state(st: BrailleStation = Depends(station_owner), who=Depends(me)):
+        return {"station": st.snapshot(), "participant_id": who[1].id}
 
     @app.post("/api/braille/input")
-    async def braille_input(body: InputBody, who=Depends(station_owner)):
+    async def braille_input(body: InputBody, st: BrailleStation = Depends(station_owner)):
         allowed = {"dots", "space", "backspace", "enter", "char", "pan_left", "pan_right",
                    "prev_message", "next_message", "top", "route"}
         if body.type not in allowed:
             raise HTTPException(400, "unknown input event")
         if body.type == "dots" and not (isinstance(body.value, int) and 0 < body.value < 256):
             raise HTTPException(400, "dots must be a 1-255 mask")
-        if body.type == "route" and not (isinstance(body.value, int) and 0 <= body.value < hub.station.columns):
+        if body.type == "route" and not (isinstance(body.value, int) and 0 <= body.value < st.columns):
             raise HTTPException(400, "route must be a cell index on the display")
         if body.type == "char" and not (isinstance(body.value, str) and len(body.value) == 1):
             raise HTTPException(400, "char must be one character")
-        await hub.station.handle_event(InputEvent(body.type, body.value, source="web"))  # type: ignore[arg-type]
-        return hub.station.snapshot()
+        await st.handle_event(InputEvent(body.type, body.value, source="web"))  # type: ignore[arg-type]
+        return st.snapshot()
 
     @app.post("/api/braille/reply-text")
-    async def braille_reply_text(body: TextReplyBody, who=Depends(station_owner)):
+    async def braille_reply_text(body: TextReplyBody, st: BrailleStation = Depends(station_owner), who=Depends(me)):
         """Reply typed through a screen reader (NVDA/JAWS/VoiceOver braille input types print text)."""
         text = " ".join(body.text.split())
         if not text:
             raise HTTPException(400, "The reply is empty.")
-        await hub.station.discard_compose()
-        cells = hub.translator.to_braille(text, hub.station.table)
-        await hub.on_station_send(text, cells)
+        await st.discard_compose()
+        cells = hub.translator.to_braille(text, st.table)
+        await hub.on_station_send(who[0].id, text, cells)
         return {"ok": True}
 
     @app.post("/api/braille/table")
-    async def braille_table(body: TableBody, who=Depends(station_owner)):
+    async def braille_table(body: TableBody, st: BrailleStation = Depends(station_owner)):
         try:
-            hub.station.set_table(body.table)
+            st.set_table(body.table)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
-        await hub.station.render()
-        return hub.station.snapshot()
+        await st.render()
+        return st.snapshot()
 
     @app.post("/api/braille/board")
-    async def braille_board(body: BoardBody, who=Depends(station_owner)):
+    async def braille_board(body: BoardBody, st: BrailleStation = Depends(station_owner)):
         """Resize the virtual braille board (ignored for layout while real hardware is connected)."""
         try:
-            hub.station.set_columns(body.columns)
+            st.set_columns(body.columns)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
-        await hub.station.render()
-        return hub.station.snapshot()
+        await st.render()
+        return st.snapshot()
 
     @app.post("/api/braille/mode")
-    async def braille_mode(body: ModeBody, who=Depends(station_owner)):
+    async def braille_mode(body: ModeBody, st: BrailleStation = Depends(station_owner)):
         if body.mode == "discard":
-            await hub.station.discard_compose()
+            await st.discard_compose()
         elif body.mode in ("read", "compose"):
-            await hub.station.set_mode(body.mode)
+            await st.set_mode(body.mode)
         else:
             raise HTTPException(400, "unknown mode")
-        return hub.station.snapshot()
+        return st.snapshot()
 
     @app.post("/api/braille/translate")
     async def braille_translate(body: TranslateBody):
@@ -602,9 +696,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         p.online = True
         room.last_activity = time.time()
         await hub.room_changed(room)
-        if hub.station_room == room.id:
-            await websocket.send_json({"type": "braille", "station": hub.station.snapshot(),
-                                       "participant_id": hub.station_participant})
+        slot = hub.stations.get(room.id)
+        if slot:
+            await websocket.send_json({"type": "braille", "station": slot.station.snapshot(),
+                                       "participant_id": slot.participant_id})
         try:
             while True:
                 data = await websocket.receive_json()
@@ -640,7 +735,8 @@ def run() -> None:
     ssl = {}
     if args.https:
         ssl = {"ssl_keyfile": "certs/bridge.key", "ssl_certfile": "certs/bridge.crt"}
-    uvicorn.run(create_app(settings), host=args.host, port=args.port, **ssl)
+    # proxy_headers: behind a host's HTTPS proxy (Render, Fly), see the real scheme so wss:// works
+    uvicorn.run(create_app(settings), host=args.host, port=args.port, proxy_headers=True, **ssl)
 
 
 if __name__ == "__main__":
