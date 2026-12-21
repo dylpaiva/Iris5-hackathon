@@ -80,6 +80,10 @@ class BrailleStation:
         self.on_state: StateCallback | None = None
         self.last_event: dict | None = None
         self.notice = ""  # short status for the braille reader's helpers (shown on screen, announced)
+        # A display the reader plugged into their own computer and connected to the web page
+        # (WebHID). The browser writes the cells and sends the keys; the station only needs its size.
+        self.web_device: dict | None = None
+        self._board_columns = sim_columns
         self._lock = asyncio.Lock()
 
     # -- lifecycle ------------------------------------------------------------
@@ -144,10 +148,30 @@ class BrailleStation:
         self.mode = "read"
         self.unread = False
 
+    def set_web_device(self, label: str, columns: int) -> None:
+        """A display connected through the reader's browser: lay pages out for its real size."""
+        if not 1 <= columns <= 160:
+            raise ValueError("a braille display has between 1 and 160 cells")
+        if not self.web_device:
+            self._board_columns = self.sim_columns
+        self.web_device = {"label": label, "columns": columns}
+        self.sim_columns = columns
+        for a in self.adapters:
+            if a.kind == "simulator" and hasattr(a, "columns"):
+                a.columns = columns
+        self.page = 0
+
+    def clear_web_device(self) -> None:
+        if self.web_device:
+            self.web_device = None
+            self.set_columns(self._board_columns)
+
     def set_columns(self, columns: int) -> None:
         """Resize the virtual board. Real hardware always reports its own size and wins."""
         if columns not in BOARD_SIZES:
             raise ValueError(f"board size must be one of {', '.join(map(str, BOARD_SIZES))}")
+        if self.web_device:
+            raise ValueError("the connected display sets the size")
         self.sim_columns = columns
         for a in self.adapters:
             if a.kind == "simulator" and hasattr(a, "columns"):
@@ -318,6 +342,7 @@ class BrailleStation:
             "compose_start": self.compose_start,
             "board_sizes": list(BOARD_SIZES),
             "board_columns": self.sim_columns,
+            "web_device": self.web_device,
             "compose_text": self.translator.to_text(compose_cells, self.table) if compose_cells else "",
             "current": {"message_id": cur.message_id, "author": cur.author, "text": cur.text, "note": cur.note,
                         "cells": cur.cells}

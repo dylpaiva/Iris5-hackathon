@@ -42,6 +42,28 @@
       </form>
     </div>
 
+    <!-- A display plugged into the reader's own computer, driven by this page (WebHID) -->
+    <div class="card span-all" id="usb-card" aria-labelledby="usb-h">
+      <div class="card-head">
+        <h2 id="usb-h">Connect your braille display to this page</h2>
+        <span id="usb-pill"></span>
+      </div>
+      <div id="usb-supported" hidden>
+        <p class="small muted">Plug your display in with USB, or pair it with Bluetooth, then press <strong>Connect display</strong> and pick it.
+          BRIDGE then puts messages on it and reads its keys itself: type with the dot keys, dot 8 or space with dot 8 sends,
+          dot 7 deletes, the routing keys move the cursor, and the panning keys scroll.</p>
+        <p class="small muted">Before you connect, turn off your screen reader's braille output, or the two will write to the display at the same time.
+          This works with displays that use the standard HID braille protocol. Many newer displays do, and some need "HID mode" turned on in their settings.</p>
+        <div class="row mt-8">
+          <button class="btn btn-primary" id="usb-connect" type="button">Connect display</button>
+          <button class="btn btn-secondary" id="usb-disconnect" type="button" hidden>Disconnect display</button>
+          <span class="small" id="usb-status" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+      <p class="small muted mb-0" id="usb-unsupported" hidden>This browser can't connect to a braille display directly. That works in Chrome or Edge on a computer.
+        You can still read and reply with your screen reader above.</p>
+    </div>
+
     <!-- The braille display: the virtual board, or a mirror of the physical display -->
     <div class="card span-all" aria-labelledby="display-h">
       <div class="card-head">

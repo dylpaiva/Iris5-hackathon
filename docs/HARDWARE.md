@@ -59,6 +59,25 @@ Then start BRIDGE. Within 3 seconds the braille screen shows **Braille display c
 * **WSL2 + usbipd-win:** run BRIDGE and BRLTTY inside Ubuntu on WSL2 and attach the display with `usbipd attach --wsl --busid <id>`. Then follow the Linux steps.
 * **liblouis on native Windows:** the liblouis project publishes Windows builds with the Python bindings; without them BRIDGE falls back to a built-in uncontracted translator and says so in the UI.
 
+### Direct from the web page (WebHID)
+
+Since the USB-IF published the HID braille usage page (0x41) in 2018, many displays describe themselves to the computer in a standard way: how many cells they have, and which bits are dot keys, the space bar, routing keys and panning keys. Chrome and Edge let a web page talk to such a device through WebHID, after the user picks it in a browser prompt.
+
+BRIDGE uses that in `static/js/hid-braille.js`:
+
+* It reads the device's report layout from `HIDDevice.collections`. Nothing is hard-coded per model.
+* Cells go out as one output report, one byte per cell (bit 0 = dot 1, the same layout as Unicode braille and BrlAPI). A 6-dot display (logical maximum 63) never gets dots 7 and 8.
+* Keys come back as input reports and go through the same chord rules as BRLTTY: dot 7 alone deletes, dot 8 alone sends, space plus dot 7 or dot 8 too, routing keys move the cursor, and pan, rocker, joystick and d-pad keys page and move between messages.
+* The browser tells the server the display's real size, so pages are laid out for it.
+
+Known limits:
+
+* Chrome and Edge only. Safari, iPhone and Firefox don't have WebHID, so those readers use their screen reader.
+* Only displays that support HID braille. Some older models only speak their vendor protocol, and some newer ones need HID mode switched on.
+* If NVDA, JAWS or VoiceOver is also using the display, both write to it. Turn the screen reader's braille output off first, or use the screen-reader path instead.
+* The usage IDs for "8-dot cell" and "6-dot cell" are 0x03 and 0x04, and published references disagree on which is which. BRIDGE accepts both and decides from the logical maximum.
+* Tested only against a fake device that describes itself like Apple's published example descriptor (`scripts/hid_check.py`). The first real display is the real test.
+
 ## 4. Key mapping on a physical display
 
 | On the display | BRIDGE |

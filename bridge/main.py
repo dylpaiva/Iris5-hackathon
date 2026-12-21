@@ -79,6 +79,11 @@ class BoardBody(BaseModel):
     columns: int
 
 
+class WebDeviceBody(BaseModel):
+    label: str = Field("Braille display", max_length=80)
+    columns: int
+
+
 class TextReplyBody(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
@@ -190,6 +195,7 @@ class Hub:
         if not slot:
             return
         slot.station.reset()
+        slot.station.clear_web_device()
         if slot.shared:
             slot.station.on_send = slot.station.on_state = None
             await slot.station.render()  # the physical display goes back to "BRIDGE ready"
@@ -658,6 +664,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             st.set_columns(body.columns)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
+        await st.render()
+        return st.snapshot()
+
+    @app.post("/api/braille/web-device")
+    async def braille_web_device(body: WebDeviceBody, st: BrailleStation = Depends(station_owner)):
+        """The reader connected a display to their own browser (WebHID). The browser drives it."""
+        try:
+            st.set_web_device(" ".join(body.label.split()) or "Braille display", body.columns)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        await st.render()
+        return st.snapshot()
+
+    @app.delete("/api/braille/web-device")
+    async def braille_web_device_gone(st: BrailleStation = Depends(station_owner)):
+        st.clear_web_device()
         await st.render()
         return st.snapshot()
 

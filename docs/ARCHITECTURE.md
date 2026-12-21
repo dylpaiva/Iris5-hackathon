@@ -44,6 +44,8 @@ BRIDGE is meant to be used from a hosted link (see the README's "Put it online")
 * **Hardware on the server is shared, one room at a time.** If the server itself has a display attached through BRLTTY or NVDA (kiosk mode, `BRIDGE_BRAILLE_ADAPTERS` includes `brlapi` or `nvda`), the first braille reader to join while it's free gets it. Readers in other rooms get a virtual station. When the kiosk reader leaves, the display goes back to "BRIDGE ready".
 * **Readers' own screen readers do their own braille.** A screen-reader user's display is driven by VoiceOver, JAWS or NVDA on their device, from the page's live region. BRIDGE never sees their hardware, which is what lets it work with any display those screen readers support.
 
+* **Or the page drives the reader's display itself.** In Chrome and Edge, the braille screen can connect to a HID braille display through WebHID. The browser writes the station's cells to it and posts its key presses to the server as the same input events every other display sends. The station only learns the display's size, through `/api/braille/web-device`.
+
 The hosted image (`Dockerfile`) installs liblouis and ffmpeg but not BRLTTY, and runs with `BRIDGE_BRAILLE_ADAPTERS=simulator`.
 
 ## Translation job lifecycle

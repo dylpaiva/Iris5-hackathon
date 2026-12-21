@@ -5,6 +5,7 @@ import {
 } from "/static/js/common.js";
 import { renderConversation, setupPrivacy, setupLeave, rejoin } from "/static/js/conversation.js";
 import { createBoard } from "/static/js/board.js";
+import { HidBrailleDisplay, webHidAvailable } from "/static/js/hid-braille.js";
 
 qs("#brand").insertAdjacentHTML("afterbegin", LOGO);
 const { room: roomId, pid } = params();
@@ -35,6 +36,45 @@ async function setSize(columns) {
 }
 const board = createBoard(qs("#board"), { sendEvent, setSize });
 
+// ---------- a display plugged into this computer, driven through WebHID ----------
+const usbStatus = (t) => { qs("#usb-status").textContent = t; };
+const hid = new HidBrailleDisplay({
+  onEvent: (type, value) => sendEvent(type, value),
+  onChange: async (reason) => {
+    renderUsb();
+window.addEventListener("pagehide", () => { if (hid.connected) hid.disconnect(); });
+    if (hid.connected) {
+      try {
+        station = await api("/api/braille/web-device", { method: "POST", json: { label: hid.label, columns: hid.columns } });
+        renderStation();
+        announce(`${hid.label} connected. Messages now appear on it.`, true);
+      } catch (err) { usbStatus(`Connected, but couldn't tell BRIDGE its size: ${err.message}`); }
+    } else {
+      if (reason) { usbStatus(reason); announce(reason, true); }
+      try { station = await api("/api/braille/web-device", { method: "DELETE" }); renderStation(); } catch { /* left the room */ }
+    }
+  },
+});
+function renderUsb() {
+  const ok = webHidAvailable();
+  qs("#usb-supported").hidden = !ok;
+  qs("#usb-unsupported").hidden = ok;
+  qs("#usb-connect").hidden = hid.connected;
+  qs("#usb-disconnect").hidden = !hid.connected;
+  qs("#usb-pill").replaceChildren(hid.connected ? pill("ok", `${hid.label} · ${hid.columns} cells`) : ok ? pill("idle", "Not connected") : pill("idle", "Not available in this browser"));
+  if (hid.connected) usbStatus(`Connected: ${hid.label}, ${hid.columns} cells${hid.layout.routerCount ? `, ${hid.layout.routerCount} routing keys` : ""}.`);
+}
+qs("#usb-connect").addEventListener("click", async () => {
+  usbStatus("Choose your display in the browser's list…");
+  try {
+    if (!(await hid.choose())) usbStatus("No display chosen.");
+  } catch (err) {
+    usbStatus(err.name === "NotFoundError" ? "No display chosen." : err.message);
+  }
+});
+qs("#usb-disconnect").addEventListener("click", () => hid.disconnect().then(() => usbStatus("Display disconnected.")));
+renderUsb();
+
 async function join() {
   let res;
   try {
@@ -59,6 +99,8 @@ async function join() {
 }
 await join();
 renderPrivacy = setupPrivacy(roomId, () => room, () => me.id);
+// a display allowed on an earlier visit reconnects without asking again
+hid.reconnect().catch((err) => usbStatus(err.message));
 setupLeave(roomId);
 renderPrivacy();
 
@@ -110,6 +152,7 @@ function renderStation() {
   qs("#board").classList.toggle("virtual", sim || virtual);
   qs("#display-kind").replaceChildren(sim ? pill("sim", "Virtual board") : virtual ? pill("sim", "Mirroring BRLTTY test display") : pill("ok", "Mirroring hardware"));
   board.update(s);
+  if (hid.connected) hid.write(s.window);
   qs("#display-label").textContent = sim ? `Virtual braille board · ${s.columns} cells` : `Mirror of ${bs.hw.label} · ${s.columns} cells`;
   qs("#display-pos").textContent = s.mode === "compose" ? "Writing reply" + (s.unread ? " · new message waiting" : "")
     : s.count ? `Message ${s.index} of ${s.count} · page ${s.page} of ${s.pages}` : "Idle";

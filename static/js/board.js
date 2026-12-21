@@ -140,7 +140,7 @@ export function createBoard(root, { sendEvent, setSize }) {
 
   function update(s) {
     station = s;
-    const hwConnected = !!s.hardware_connected;
+    const hwConnected = !!s.hardware_connected || !!s.web_device;
     if (!size.options.length) {
       size.replaceChildren(...s.board_sizes.map((n) => el("option", { value: String(n) }, `${n} cells`)));
     }

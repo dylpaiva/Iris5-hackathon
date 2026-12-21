@@ -304,3 +304,16 @@ def test_long_recordings_are_refused_before_sign_speak(sample_video):
         done = wait_job(c, job["id"], h)
         assert done["status"] == "failed" and "seconds" in done["error"]
         assert not backend._jobs  # nothing was sent for translation
+
+
+def test_display_connected_in_the_browser_sets_the_size(client):
+    _, ha, _ = join(client, "hidr", "Sam", "signer")
+    _, hb, _ = join(client, "hidr", "Maria", "braille")
+    assert client.post("/api/braille/web-device", json={"label": "Focus 14", "columns": 14}, headers=ha).status_code == 403
+    st = client.post("/api/braille/web-device", json={"label": "Focus 14", "columns": 14}, headers=hb).json()
+    assert st["columns"] == 14 and len(st["window"]) == 14 and st["web_device"] == {"label": "Focus 14", "columns": 14}
+    # the board size can't be changed under a real display
+    assert client.post("/api/braille/board", json={"columns": 40}, headers=hb).status_code == 400
+    assert client.post("/api/braille/web-device", json={"label": "x", "columns": 0}, headers=hb).status_code == 400
+    st = client.request("DELETE", "/api/braille/web-device", headers=hb).json()
+    assert st["web_device"] is None and st["columns"] == 40   # back to the board's own size

@@ -35,7 +35,7 @@ BRIDGE comes with a `Dockerfile` and a `render.yaml`, so [Render](https://render
 To have a conversation, send both people the link, the access code and a room code you choose (for example `sven`).
 
 * **Signer:** open the link, choose **I sign (ASL)**, and allow the camera. Phones work because Render serves HTTPS.
-* **Braille reader:** open the link with your screen reader running and your braille display connected as usual, then choose **I read braille**. New messages are announced, and your screen reader puts them on your display. Type your reply in the reply box with your display's braille keys and press Enter.
+* **Braille reader:** open the link and choose **I read braille**. In Chrome or Edge, press **Connect display** to have BRIDGE drive your display directly. Otherwise, use your screen reader as usual. New messages are announced, and your screen reader puts them on your display. Type your reply in the reply box with your display's braille keys and press Enter.
 * **No display handy?** The braille screen also has a virtual braille board with raised pins and an 8-key Perkins keyboard. See [below](#the-virtual-braille-board).
 
 Things to know about the free plan:
@@ -52,15 +52,17 @@ docker build -t bridge .
 docker run -p 8000:8000 -e SIGN_SPEAK_API_KEY=s8k_sk_... -e BRIDGE_ACCESS_CODE=coffee-42 bridge
 ```
 
-## Two ways to connect a braille display
+## Three ways to connect a braille display
 
-| | **Your own screen reader (main way)** | **Display plugged into the BRIDGE computer (kiosk)** |
-|---|---|---|
-| Who it suits | Braille readers who already use their display every day | A front desk, a demo table, or someone without a screen reader set up |
-| What runs where | BRIDGE is hosted. The reader uses VoiceOver (iPhone, iPad, Mac), JAWS or NVDA (Windows) on their own device | BRIDGE runs on a Linux PC or Raspberry Pi with BRLTTY, and the display is on its USB or Bluetooth |
-| Braille translation | The reader's screen reader, with their own settings (contracted or not, their language) | BRIDGE's liblouis, UEB Grade 2 by default |
-| Reading and replying | Messages are announced into a live region. Replies go in a plain text box | BRIDGE drives the display directly: paging, thumb keys, routing keys, and dot 8 to send |
-| Setup | Nothing beyond the link | See [Run it on Linux](#run-it-on-linux-kiosk-mode-or-development) and [docs/HARDWARE.md](docs/HARDWARE.md) |
+| | **Connect it to the web page (direct)** | **Your own screen reader** | **Display plugged into the BRIDGE computer (kiosk)** |
+|---|---|---|---|
+| Who it suits | Anyone on Chrome or Edge with a display that speaks HID braille | Braille readers on any device, any browser | A front desk or demo table |
+| How | Press **Connect display** on the braille screen and pick the display. The page talks to it over USB or Bluetooth through WebHID | Open the link with VoiceOver (iPhone, iPad, Mac), JAWS or NVDA (Windows) running, as on any website | BRIDGE runs on a Linux PC or Raspberry Pi with BRLTTY, and the display is on its USB |
+| Who writes the braille | BRIDGE (liblouis, UEB Grade 2 by default) | The reader's screen reader, with their own settings | BRIDGE (liblouis) |
+| Keys | BRIDGE reads them: dot keys type, dot 8 sends, dot 7 deletes, routing keys move the cursor, pan keys scroll | Replies go in a plain text box, typed with the screen reader's braille input | Same as direct, through BRLTTY |
+| Limits | Chrome or Edge only (not Safari, iPhone or Firefox). The display must support the HID braille standard (many newer ones do; some need "HID mode" switched on). Turn the screen reader's braille output off first | None beyond the screen reader | Needs Linux and BRLTTY |
+
+BRIDGE shows the direct option when the browser supports it, and the screen-reader box always. If a display was connected before, the page reconnects it on the next visit without asking.
 
 ## What works today (verified in this repo)
 
@@ -76,6 +78,7 @@ docker run -p 8000:8000 -e SIGN_SPEAK_API_KEY=s8k_sk_... -e BRIDGE_ACCESS_CODE=c
 | **Braille keys from the display back into BRIDGE** | ✅ Working through BRLTTY | Same test: keys pressed on the BRLTTY display arrive in BRIDGE's reply buffer |
 | NVDA (Windows) adapter | ⚠️ Written against NVDA's documented Controller Client API, **untested** | No Windows machine available |
 | Screen-reader path (VoiceOver/JAWS/NVDA read the page and type replies): **the main way in** | ✅ Built with live regions and a plain reply box, first on the braille screen. ⚠️ **Not yet tried with a real screen reader and display** | axe-core scan: 0 WCAG 2.1 AA violations, light and dark; browser e2e sends a reply through the box |
+| **Braille display connected to the web page (WebHID, HID braille usage page 0x41)**: reads the display's own descriptor for its cell count and keys, writes cells, reads dot keys, space, routing keys, pan, rocker, joystick and d-pad | ✅ Working against a fake HID braille display that describes itself like Apple's published example. ⚠️ **Not yet tried on a physical display** | `scripts/hid_check.py`: connect, cells on the pins, pan, chords, routing, send, disconnect, reconnect on reload, 6-dot displays, unsupported browsers |
 | Hosting: Docker image, Render blueprint, one braille station per room, access code, credit guards | ✅ Image built and run the way Render runs it (`PORT`, non-root user); full conversation passes against it. ⚠️ **Not deployed to Render yet** | `docker build`, then `scripts/e2e_browser.py` and `scripts/board_check.py` against the container |
 | **Virtual braille board** (stand-in for a display): raised 8-dot pins, cursor routing key over every cell, thumb pan keys, 8-key Perkins deck with space bar, sizes 14/20/32/40/80, pop-out window for a tablet or projector | ✅ Working, always labelled "Virtual board, not hardware" with a dashed outline | `scripts/board_check.py` (chords with several fingers at once, sticky dots with a mouse, routing, space chords, resize, pop-out), API and station tests |
 | Full two-way conversation | ✅ Working end to end in Chrome, both hosted-style (container) and through a real BRLTTY daemon | `scripts/e2e_browser.py` |
@@ -155,9 +158,10 @@ It is always labelled **Virtual board, not hardware** and has a dashed outline. 
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest                                  # 57 tests, includes a live BRLTTY daemon
+.venv/bin/python -m pytest                                  # 58 tests, includes a live BRLTTY daemon
 .venv/bin/python scripts/e2e_browser.py http://127.0.0.1:8000   # two Chrome windows, full conversation
 .venv/bin/python scripts/board_check.py http://127.0.0.1:8001  # virtual board (server started with BRIDGE_BRAILLE_ADAPTERS=simulator)
+.venv/bin/python scripts/hid_check.py http://127.0.0.1:8001    # display connected to the page over WebHID (fake HID braille device)
 npm i --prefix /tmp/axe axe-core@4 && .venv/bin/python scripts/a11y_check.py http://127.0.0.1:8000 /tmp/axe/node_modules/axe-core/axe.min.js
 ```
 
@@ -200,6 +204,7 @@ bridge/
     translator.py      liblouis English <-> braille (UEB Grade 1/2, EBAE, computer braille)
     station.py         The braille reader's display: paging, reply buffer, cursor, routing keys
     devices/           Adapters: brlapi (BRLTTY, 50+ display families), nvda (Windows), simulator (virtual board)
+static/js/hid-braille.js  Drives a display connected to the page (WebHID + HID braille descriptor parsing)
 static/                Plain HTML/CSS/JS pages: start, signer, braille station, pop-out board
 tests/                 pytest: API, Sign-Speak contract, braille, station, live BRLTTY daemon
 scripts/               BRLTTY test display, browser end-to-end, board check, accessibility scan, live API smoke test

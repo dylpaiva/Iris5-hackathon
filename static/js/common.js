@@ -109,6 +109,10 @@ export const SOURCE_LABEL = { asl_video: "Signed (ASL)", braille_keys: "Braille 
 /** Summarise braille hardware state for a status pill. Accepts a station snapshot or a device list. */
 export function brailleStatus(station) {
   if (!station) return { kind: "idle", text: "Braille: unknown", detail: "" };
+  if (!Array.isArray(station) && station.web_device) {
+    const w = station.web_device;
+    return { kind: "ok", text: "Braille display connected", detail: `${w.label} · ${w.columns} cells · in this browser`, hw: { label: w.label, extra: {}, web: true } };
+  }
   const devs = Array.isArray(station) ? station : station.devices || [];
   const hw = devs.find((d) => d.kind !== "simulator" && d.connected);
   if (hw) {
