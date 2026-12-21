@@ -1,0 +1,21 @@
+# Render Blueprint for BRIDGE. In Render: New > Blueprint > pick this repository.
+# Render builds the Dockerfile, gives you an https:// link, and asks for the two secrets below.
+services:
+  - type: web
+    name: bridge
+    runtime: docker
+    plan: free            # sleeps after 15 idle minutes; the first visit after that takes ~1 minute to wake
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: SIGN_SPEAK_API_KEY
+        sync: false       # Render asks you for it; it is never stored in the repo
+      - key: BRIDGE_ACCESS_CODE
+        sync: false       # people must type this on the start page to join, so strangers can't spend your credit
+      - key: BRIDGE_SIGNSPEAK_MODE
+        value: auto       # live when the key is set, otherwise the labelled MOCK mode
+      - key: BRIDGE_MAX_TRANSLATIONS_PER_HOUR
+        value: "30"
+      - key: BRIDGE_MAX_CLIP_SECONDS
+        value: "30"
+# Keep this to ONE instance: conversations live in that server's memory (nothing is written to disk).
