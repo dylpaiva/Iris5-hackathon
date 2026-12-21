@@ -175,3 +175,7 @@ docs/                  ARCHITECTURE, HARDWARE (braille research and setup), DEMO
 * [Sign-Speak](https://www.sign-speak.com/) IRIS 5 for ASL recognition.
 * [liblouis](https://liblouis.io/) for braille translation and [BRLTTY](https://brltty.app/) / BrlAPI for braille displays. Both are LGPL and are used as installed system libraries, not bundled.
 * [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) by the Braille Institute, under the SIL Open Font License (`static/fonts/OFL-LICENSE.txt`).
+
+## License
+
+BRIDGE's own code is released under the [MIT License](LICENSE). liblouis and BRLTTY keep their own LGPL licenses, and the Atkinson Hyperlegible font keeps the SIL Open Font License.
