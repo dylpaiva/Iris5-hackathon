@@ -18,7 +18,7 @@ export function messageItem(m, me, room) {
       foot.push(el("span", {}, rec.braille.kind === "hardware"
         ? `✓ On ${who}'s braille display (${rec.braille.label})`
         : rec.braille.kind === "virtual" ? `◌ On ${who}'s ${rec.braille.label}`
-        : `◌ On ${who}'s simulated braille display (no hardware)`));
+        : `✓ Sent to ${who} (screen reader or virtual braille board)`));
     } else {
       foot.push(el("span", {}, `✓ Shown to ${who}`));
     }

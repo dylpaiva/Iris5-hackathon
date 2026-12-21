@@ -91,7 +91,7 @@ function renderPartner() {
     let line;
     if (bs.hw && bs.hw.extra?.virtual) line = `Messages go to ${partner.name}'s ${bs.hw.label}, a software display for testing.`;
     else if (bs.hw) line = `Messages go to ${partner.name}'s ${bs.hw.label}${bs.hw.columns ? ` (${bs.hw.columns} cells)` : ""}.`;
-    else line = `No physical braille display is connected, so messages to ${partner.name} show on the on-screen simulator only.`;
+    else line = `Messages reach ${partner.name} through their screen reader and braille display, or BRIDGE's virtual braille board.`;
     box.replaceChildren(el("div", {}, el("strong", {}, `${partner.name} reads braille${partner.online ? "" : " (offline)"}`), el("p", {}, line)));
     const composing = station && station.mode === "compose" && station.compose_cells;
     qs("#typing").textContent = composing ? `${partner.name} is writing in braille…` : "";

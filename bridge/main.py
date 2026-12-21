@@ -246,9 +246,14 @@ class Hub:
                     notes.append("translation may be incomplete")
                 await slot.station.deliver(msg.id, msg.author_name, msg.text, "; ".join(notes))
                 hw = slot.station.hardware()
-                record["braille"] = ({"kind": "virtual" if hw[0].status().extra.get("virtual") else "hardware",
-                                      "label": hw[0].status().label} if hw
-                                     else {"kind": "simulator", "label": "Virtual braille board"})
+                web = slot.station.web_device
+                if web:
+                    record["braille"] = {"kind": "hardware", "label": f"{web['label']}, connected in the browser"}
+                elif hw:
+                    st0 = hw[0].status()
+                    record["braille"] = {"kind": "virtual" if st0.extra.get("virtual") else "hardware", "label": st0.label}
+                else:
+                    record["braille"] = {"kind": "simulator", "label": "Virtual braille board"}
             msg.delivered_to[p.id] = record
         await self.broadcast(room.id, {"type": "message", "message": msg.public()})
 

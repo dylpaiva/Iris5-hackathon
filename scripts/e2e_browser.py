@@ -6,6 +6,7 @@ Perkins keyboard emulation. Screenshots land in tmp/shots/.
 Run against a server started in mock mode:  python scripts/e2e_browser.py http://127.0.0.1:8000
 """
 import os
+import re
 import sys
 import time
 
@@ -83,7 +84,8 @@ with sync_playwright() as p:
     draft.fill(machine.rstrip() + " Really nice to meet you.")  # a correction, whatever the mock said
     a.keyboard.press("Control+Enter")
     expect(a.locator("#convo .msg")).to_have_count(1)
-    expect(a.locator("#convo")).to_contain_text("display (")  # "braille display (X)" or "virtual display (TTY driver)" or "simulated braille display (no hardware)"
+    # "braille display (X)", "virtual display (TTY driver)", or "(screen reader or virtual braille board)"
+    expect(a.locator("#convo")).to_contain_text(re.compile(r"display \(|virtual braille board\)"))
 
     # --- braille side shows it
     expect(b.locator("#latest")).to_contain_text("Dylan:")
