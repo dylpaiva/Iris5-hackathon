@@ -2,7 +2,21 @@
 
 **A Deaf signer and a DeafBlind braille reader, one conversation, neither changing how they communicate.**
 
-BRIDGE is a prototype for the Sign-Speak IRIS 5 Accessibility Hackathon.
+BRIDGE is a prototype for the [Sign-Speak IRIS 5 Accessibility Hackathon](https://www.sign-speak.com/hackathon).
+
+A Deaf person signs a message to a camera. Sign-Speak's IRIS 5 API turns it into English, the signer checks it, and BRIDGE sends it to a refreshable braille display as contracted braille. The DeafBlind reader answers on the display's braille keys, and BRIDGE turns that back into English on the signer's screen. No interpreter has to be in the room, and nobody has to learn the other person's language.
+
+![The virtual braille board: raised pins, routing keys, and an 8-key Perkins keyboard](docs/screenshots/virtual-board.png)
+
+**Try it in two minutes, with no API key and no braille hardware:**
+
+```bash
+sudo apt install python3-louis liblouis-data ffmpeg python3-venv
+python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m bridge          # open http://127.0.0.1:8000 in two windows
+```
+
+Join one window as **I sign (ASL)** and the other as **I read braille**, with the same room code. Without a key, translations come from a clearly labelled MOCK mode. Without a display, the braille reader uses the virtual braille board.
 
 ```
  Deaf signer                          BRIDGE server                                DeafBlind reader
@@ -133,3 +147,31 @@ Automated sign recognition can miss or misread signs. BRIDGE makes the signer re
 | Signer reviews the translation | Braille station mirroring BRLTTY | Reply arrives |
 |---|---|---|
 | ![](docs/screenshots/04-review.png) | ![](docs/screenshots/05-braille-received.png) | ![](docs/screenshots/07-signer-got-reply.png) |
+
+| Writing a reply on the braille keys | Virtual board in its own window |
+|---|---|
+| ![](docs/screenshots/06-braille-composing.png) | ![](docs/screenshots/virtual-board-popout.png) |
+
+## Project layout
+
+```
+bridge/
+  main.py              FastAPI app: rooms, tokens, messages, translation jobs, WebSocket events
+  signspeak.py         Sign-Speak IRIS 5 client (live) and the labelled mock, job polling, confidence checks
+  media.py             ffmpeg: browser video -> small H.264 MP4, audio stripped
+  conversation.py      Participants, communication profiles, consent, transcripts
+  braille/
+    translator.py      liblouis English <-> braille (UEB Grade 1/2, EBAE, computer braille)
+    station.py         The braille reader's display: paging, reply buffer, cursor, routing keys
+    devices/           Adapters: brlapi (BRLTTY, 50+ display families), nvda (Windows), simulator (virtual board)
+static/                Plain HTML/CSS/JS pages: start, signer, braille station, pop-out board
+tests/                 pytest: API, Sign-Speak contract, braille, station, live BRLTTY daemon
+scripts/               BRLTTY test display, browser end-to-end, board check, accessibility scan, live API smoke test
+docs/                  ARCHITECTURE, HARDWARE (braille research and setup), DEMO (video script), AUDIT
+```
+
+## Credits
+
+* [Sign-Speak](https://www.sign-speak.com/) IRIS 5 for ASL recognition.
+* [liblouis](https://liblouis.io/) for braille translation and [BRLTTY](https://brltty.app/) / BrlAPI for braille displays. Both are LGPL and are used as installed system libraries, not bundled.
+* [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) by the Braille Institute, under the SIL Open Font License (`static/fonts/OFL-LICENSE.txt`).
