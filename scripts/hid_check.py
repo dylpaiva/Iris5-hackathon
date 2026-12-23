@@ -129,7 +129,7 @@ with sync_playwright() as p:
         return [ord(c) - 0x2800 for c in station(btok)["window"]]
 
     # --- output: a message from the signer lands on the display's pins, page by page
-    post(f"/api/rooms/{ROOM}/messages", stok, {"text": "The pharmacy says your refill needs a call from Dr. Lee tomorrow."})
+    post(f"/api/rooms/{ROOM}/messages", stok, {"text": "Want to get coffee tomorrow morning?"})
     wait(lambda: last_write() == window_masks() and any(window_masks()), "message cells on the display")
     first_page = last_write()
     os.makedirs("tmp/shots", exist_ok=True)
