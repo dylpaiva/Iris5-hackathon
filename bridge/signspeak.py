@@ -174,6 +174,14 @@ class LiveSignSpeak:
     async def list_models(self) -> dict:
         return await self._request("GET", "/models")
 
+    async def usage(self) -> dict | None:
+        """Seconds of video used against the key's quota, over Sign-Speak's rolling 30 days."""
+        data = await self._request("GET", "/usage", params={"start_time": int(time.time()) - 30 * 86400})
+        meter = ((data.get("quota") or {}).get("input_seconds")) or {}
+        used = sum(float(r.get("input_seconds") or 0) for r in data.get("data") or [])
+        return {"used_seconds": float(meter.get("used_seconds", used)), "limit_seconds": meter.get("limit_seconds"),
+                "period": "rolling_30d"}
+
 
 def _error_from_response(resp: httpx.Response) -> SignSpeakError:
     code, message, request_id = "http_" + str(resp.status_code), resp.reason_phrase, resp.headers.get("request-id")
@@ -321,6 +329,7 @@ class TranslationJob:
     error: str | None = None
     error_code: str | None = None
     video_seconds: float | None = None
+    billed_seconds: float | None = None   # what Sign-Speak charged for this clip, when it says
     assessment: dict = field(default_factory=lambda: {"uncertain": False, "reasons": []})
     created_at: float = field(default_factory=time.time)
     finished_at: float | None = None
@@ -330,7 +339,7 @@ class TranslationJob:
             "id": self.id, "room_id": self.room_id, "participant_id": self.participant_id,
             "mode": self.mode, "model": self.model, "status": self.status, "remote_id": self.remote_id,
             "text": self.text, "segments": self.segments, "error": self.error, "error_code": self.error_code,
-            "video_seconds": self.video_seconds, "assessment": self.assessment,
+            "video_seconds": self.video_seconds, "billed_seconds": self.billed_seconds, "assessment": self.assessment,
             "created_at": self.created_at, "finished_at": self.finished_at,
         }
 

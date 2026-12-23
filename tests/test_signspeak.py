@@ -131,3 +131,14 @@ async def test_feedback_body():
     await c.feedback("seg_1", "bad", "Hi, how are you?")
     assert json.loads(calls[0].content) == {"segment_id": "seg_1", "rating": "bad", "correction": "Hi, how are you?"}
     await c.aclose()
+
+
+async def test_usage_reads_the_rolling_quota():
+    body = {"object": "usage_report", "quota": {"period": "rolling_30d",
+            "input_seconds": {"limit_seconds": 6000, "used_seconds": 742.5}}, "data": []}
+    transport, calls = make_api([("GET", "/usage", httpx.Response(200, json=body))])
+    api = LiveSignSpeak("s8k_sk_test", transport=transport)
+    u = await api.usage()
+    assert u == {"used_seconds": 742.5, "limit_seconds": 6000, "period": "rolling_30d"}
+    assert int(calls[0].url.params["start_time"]) > 0
+    await api.aclose()

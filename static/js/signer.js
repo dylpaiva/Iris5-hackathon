@@ -11,6 +11,19 @@ if (!pid) location.replace("/");
 
 const cfg = await api("/api/config");
 qs("#ss-pill").replaceChildren(signspeakPill(cfg));
+// In live mode, show how much of the Sign-Speak quota is gone, so credits never run out by surprise.
+async function showCredit() {
+  if (cfg.signspeak_mode !== "live") return;
+  try {
+    const u = await api("/api/usage");
+    if (!u.available) return;
+    const used = Math.round(u.used_seconds / 60);
+    const text = u.limit_seconds ? `Sign-Speak: ${used} of ${Math.round(u.limit_seconds / 60)} min used (30 days)` : `Sign-Speak: ${used} min used (30 days)`;
+    const low = u.limit_seconds && u.used_seconds / u.limit_seconds > 0.9;
+    qs("#ss-pill").replaceChildren(pill(low ? "warn" : "ok", text));
+  } catch { /* the plain status stays */ }
+}
+showCredit();
 qs("#room-label").textContent = `Room ${roomId}`;
 
 let me = null;
@@ -292,6 +305,7 @@ function showReview(job) {
   const tags = [pill(job.mode === "mock" ? "warn" : "ok", job.mode === "mock" ? "MOCK translation" : `IRIS 5, ${job.model}`)];
   if (typeof job.assessment?.min_confidence === "number") tags.push(el("span", { class: "small muted" }, `confidence ${Math.round(job.assessment.min_confidence * 100)}%`));
   if (job.video_seconds) tags.push(el("span", { class: "small muted" }, `${job.video_seconds.toFixed(1)} s of video`));
+  if (typeof job.billed_seconds === "number") tags.push(el("span", { class: "small muted" }, `${job.billed_seconds.toFixed(1)} s of credit used`));
   qs("#review-tags").replaceChildren(...tags);
   const unc = job.assessment?.uncertain;
   qs("#uncertain").hidden = !unc;
@@ -335,6 +349,7 @@ qs("#cancel").addEventListener("click", async () => {
 
 // ---------- send ----------
 async function sendDraft() {
+  setTimeout(showCredit, 1500);
   const text = qs("#draft").value.trim();
   if (!text) { announce("The message is empty.", true); qs("#draft").focus(); return; }
   qs("#send").disabled = true;

@@ -79,6 +79,9 @@ BRIDGE shows the direct option when the browser supports it, and the screen-read
 | NVDA (Windows) adapter | ⚠️ Written against NVDA's documented Controller Client API, **untested** | No Windows machine available |
 | Screen-reader path (VoiceOver/JAWS/NVDA read the page and type replies): **the main way in** | ✅ Built with live regions and a plain reply box, first on the braille screen. ⚠️ **Not yet tried with a real screen reader and display** | axe-core scan: 0 WCAG 2.1 AA violations, light and dark; browser e2e sends a reply through the box |
 | **Braille display connected to the web page (WebHID, HID braille usage page 0x41)**: reads the display's own descriptor for its cell count and keys, writes cells, reads dot keys, space, routing keys, pan, rocker, joystick and d-pad | ✅ Working against a fake HID braille display that describes itself like Apple's published example. ⚠️ **Not yet tried on a physical display** | `scripts/hid_check.py`: connect, cells on the pins, pan, chords, routing, send, disconnect, reconnect on reload, 6-dot displays, unsupported browsers |
+| WebHID details matched to NVDA's `hidBrailleStandard` driver: a row split over several output reports, the display's live "number of cells" value, 8-dot vs 6-dot cells | ✅ Working against fake descriptors | `scripts/hid_check.py` |
+| Every message shows the exact braille cells sent to the reader's display, drawn as raised dots under the print | ✅ Working | Browser e2e and screenshots |
+| Sign-Speak credit meter (`GET /usage`, rolling 30 days) and billed seconds per clip | ✅ Parsed against the OpenAPI spec. ⚠️ **Needs your key to show real numbers** | `tests/test_signspeak.py`, `tests/test_api.py` |
 | Hosting: Docker image, Render blueprint, one braille station per room, access code, credit guards | ✅ Image built and run the way Render runs it (`PORT`, non-root user); full conversation passes against it. ⚠️ **Not deployed to Render yet** | `docker build`, then `scripts/e2e_browser.py` and `scripts/board_check.py` against the container |
 | **Virtual braille board** (stand-in for a display): raised 8-dot pins, cursor routing key over every cell, thumb pan keys, 8-key Perkins deck with space bar, sizes 14/20/32/40/80, pop-out window for a tablet or projector | ✅ Working, always labelled "Virtual board, not hardware" with a dashed outline | `scripts/board_check.py` (chords with several fingers at once, sticky dots with a mouse, routing, space chords, resize, pop-out), API and station tests |
 | Full two-way conversation | ✅ Working end to end in Chrome, both hosted-style (container) and through a real BRLTTY daemon | `scripts/e2e_browser.py` |
@@ -158,7 +161,7 @@ It is always labelled **Virtual board, not hardware** and has a dashed outline. 
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest                                  # 58 tests, includes a live BRLTTY daemon
+.venv/bin/python -m pytest                                  # 60 tests, includes a live BRLTTY daemon
 .venv/bin/python scripts/e2e_browser.py http://127.0.0.1:8000   # two Chrome windows, full conversation
 .venv/bin/python scripts/board_check.py http://127.0.0.1:8001  # virtual board (server started with BRIDGE_BRAILLE_ADAPTERS=simulator)
 .venv/bin/python scripts/hid_check.py http://127.0.0.1:8001    # display connected to the page over WebHID (fake HID braille device)
@@ -184,7 +187,7 @@ Automated sign recognition can miss or misread signs. BRIDGE makes the signer re
 
 ## Screenshots
 
-| Signer reviews the translation | Braille station mirroring BRLTTY | Reply arrives |
+| Signer reviews the translation | Braille reader: the message in print and braille | Reply arrives, with the braille it was |
 |---|---|---|
 | ![](docs/screenshots/04-review.png) | ![](docs/screenshots/05-braille-received.png) | ![](docs/screenshots/07-signer-got-reply.png) |
 

@@ -125,6 +125,7 @@ class Hub:
             BrailleStation(self.translator, settings.braille_adapters) if local else None)
         self.stations: dict[str, StationSlot] = {}
         self.recent_translations: list[float] = []  # start times, for the hourly cap
+        self.usage_cache: tuple[float, dict] | None = None   # (fetched_at, Sign-Speak quota)
         self.backend = (LiveSignSpeak(settings.signspeak_api_key, settings.signspeak_base_url)
                         if settings.effective_signspeak_mode == "live" else MockSignSpeak())
 
@@ -326,6 +327,9 @@ class Hub:
                 job.segments = result.get("segments") or []
                 job.assessment = assess(result, seconds)
                 job.model = result.get("model", job.model)
+                billed = (result.get("usage") or {}).get("input_seconds")
+                job.billed_seconds = float(billed) if isinstance(billed, (int, float)) else None
+                self.usage_cache = None    # the credit meter is out of date now
             elif job.status == "failed":
                 err = result.get("error") or {}
                 code = err.get("code") if isinstance(err, dict) else None
@@ -454,6 +458,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {**settings.public_view(), "inputs": INPUTS, "outputs": OUTPUTS, "presets": PRESETS,
                 "ffmpeg": bool(FFMPEG), "translator": hub.translator.engine_info(),
                 "tables": hub.translator.tables()}
+
+    @app.get("/api/usage")
+    async def usage():
+        # How much of the Sign-Speak quota is used, so nobody burns free credits by surprise.
+        # Numbers only, no conversation content; cached for a minute.
+        if hub.backend.mode != "live":
+            return {"mode": hub.backend.mode, "available": False}
+        now = time.time()
+        if not hub.usage_cache or now - hub.usage_cache[0] > 60:
+            try:
+                hub.usage_cache = (now, await hub.backend.usage())
+            except SignSpeakError as e:
+                return {"mode": "live", "available": False, "error": e.user_message()}
+        return {"mode": "live", "available": True, **hub.usage_cache[1]}
 
     @app.get("/api/health")
     async def health():

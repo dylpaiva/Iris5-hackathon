@@ -317,3 +317,9 @@ def test_display_connected_in_the_browser_sets_the_size(client):
     assert client.post("/api/braille/web-device", json={"label": "x", "columns": 0}, headers=hb).status_code == 400
     st = client.request("DELETE", "/api/braille/web-device", headers=hb).json()
     assert st["web_device"] is None and st["columns"] == 40   # back to the board's own size
+
+
+def test_usage_meter_is_off_in_mock_mode(client):
+    r = client.get("/api/usage")
+    assert r.status_code == 200
+    assert r.json() == {"mode": "mock", "available": False}
