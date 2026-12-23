@@ -191,6 +191,25 @@ with sync_playwright() as p:
               eight: [...m.encodeCells(eight, '\\u28ff').data], noneCells: none.cells};
     }""")
     assert res == {"six": [0x3F, 0x01, 0, 0], "sixId": 3, "eight": [0xFF, 0, 0, 0], "noneCells": None}, res
+
+    # --- a 40-cell row split over two reports (as NVDA's driver allows), and a display that
+    #     reports how many cells are in use: cells fill the fields in order, and the count is read
+    res = b.evaluate("""async () => {
+      const m = await import('/static/js/hid-braille.js');
+      const P = 0x41 << 16;
+      const it = (o) => Object.assign({isRange: false, usages: [], reportSize: 8, reportCount: 1, logicalMaximum: 255}, o);
+      const dev = {collections: [{usagePage: 0x41, children: [],
+        inputReports: [{reportId: 1, items: [it({usages: [P | 0x05]}), it({usages: [P | 0x201], reportSize: 1, logicalMaximum: 1})]}],
+        outputReports: [{reportId: 5, items: [it({usages: [P | 0x03], reportCount: 20})]},
+                        {reportId: 6, items: [it({usages: [P | 0x03], reportCount: 20})]}]}]};
+      const L = m.parseLayout(dev);
+      const line = '\u2801'.repeat(20) + '\u2803' + '\u2809';
+      const reps = m.encodeReports(L, line);
+      const view = new DataView(new Uint8Array([32, 0b1]).buffer);
+      return {count: L.cells.count, ids: reps.map((r) => r.reportId), first: reps[0].data[19], second: [...reps[1].data.slice(0, 3)],
+              active: m.activeCells(L, 1, view), keys: [...m.decodeKeys(L, 1, view)]};
+    }""")
+    assert res == {"count": 40, "ids": [5, 6], "first": 1, "second": [3, 9, 0], "active": 32, "keys": ["dot1"]}, res
     ctx.close()
 
     # --- browsers without WebHID (Safari, Firefox, iPhone) get the screen-reader path instead

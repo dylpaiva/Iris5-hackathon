@@ -37,19 +37,23 @@ async function setSize(columns) {
 const board = createBoard(qs("#board"), { sendEvent, setSize });
 
 // ---------- a display plugged into this computer, driven through WebHID ----------
+let hidWasConnected = false;
+window.addEventListener("pagehide", () => { if (hid.connected) hid.disconnect(); });
 const usbStatus = (t) => { qs("#usb-status").textContent = t; };
 const hid = new HidBrailleDisplay({
   onEvent: (type, value) => sendEvent(type, value),
   onChange: async (reason) => {
     renderUsb();
-window.addEventListener("pagehide", () => { if (hid.connected) hid.disconnect(); });
     if (hid.connected) {
+      const fresh = !hidWasConnected;
+      hidWasConnected = true;
       try {
         station = await api("/api/braille/web-device", { method: "POST", json: { label: hid.label, columns: hid.columns } });
         renderStation();
-        announce(`${hid.label} connected. Messages now appear on it.`, true);
+        if (fresh) announce(`${hid.label} connected. Messages now appear on it.`, true);
       } catch (err) { usbStatus(`Connected, but couldn't tell BRIDGE its size: ${err.message}`); }
     } else {
+      hidWasConnected = false;
       if (reason) { usbStatus(reason); announce(reason, true); }
       try { station = await api("/api/braille/web-device", { method: "DELETE" }); renderStation(); } catch { /* left the room */ }
     }
