@@ -59,7 +59,7 @@ with sync_playwright() as p:
     a.get_by_label("Your name").fill("Dylan")
     a.get_by_label("Room code").fill(ROOM)
     if ACCESS: a.get_by_label("Access code").fill(ACCESS)
-    a.locator("label.role", has_text="I sign (ASL)").click()
+    a.locator("label.role", has_text="I sign").click()
     a.get_by_role("button", name="Join conversation").click()
     a.wait_for_url("**/signer?*")
     time.sleep(1)
@@ -112,9 +112,11 @@ with sync_playwright() as p:
     shot(b, "08-braille-after-send")
 
     # --- privacy: transcript needs both people to agree
+    a.locator("summary", has_text="Transcript and privacy").click()   # folded away until needed
     a.locator("#keep").check()
     expect(a.locator("#consent-status")).to_contain_text("Waiting for: Sam")
     expect(a.locator("#download")).to_be_disabled()
+    b.locator("summary", has_text="Transcript and privacy").click()
     b.locator("#keep").check()
     expect(a.locator("#download")).to_be_enabled()
     with a.expect_download() as dl:

@@ -1,11 +1,11 @@
 // Start page: choose a communication profile and join a room.
-import { api, qs, qsa, el, pill, signspeakPill, brailleStatus, saveSession, LOGO } from "/static/js/common.js";
+import { api, qs, qsa, el, pill, signspeakPill, brailleStatus, saveSession, tactile, LOGO } from "/static/js/common.js";
 qs("#brand").insertAdjacentHTML("afterbegin", LOGO);
 
 const cfg = await api("/api/config");
 qs("#sys-signspeak").replaceChildren(signspeakPill(cfg));
 const bs = brailleStatus((await api("/api/health")).braille);
-qs("#sys-braille").replaceChildren(pill(bs.kind, bs.detail ? `${bs.text} · ${bs.detail}` : bs.text));
+qs("#sys-braille").replaceChildren(pill(bs.kind, bs.hw ? `${bs.text}: ${bs.detail}` : "Braille: your own display or the virtual board"));
 
 const mk = (box, name, entries, type) => {
   for (const [key, v] of Object.entries(entries)) {
@@ -35,6 +35,9 @@ if (saved.role && cfg.presets[saved.role]) {
 }
 
 qs("#access-wrap").hidden = !cfg.access_code_required;
+qs("#join-fields").classList.toggle("with-code", !!cfg.access_code_required);
+// the headline in contracted UEB, drawn as a tactile sign would show it
+qs("#hero-braille").replaceChildren(tactile("⠠⠞⠁⠇⠅⠀⠁⠉⠗⠀⠎⠊⠛⠝⠀⠯⠀⠃⠗⠇⠲", { size: "lg" }));
 
 qs("#join").addEventListener("submit", async (e) => {
   e.preventDefault();

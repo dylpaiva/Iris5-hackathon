@@ -39,7 +39,7 @@ me = res.participant;
 room = res.room;
 station = res.station;
 stationPid = res.station_participant;
-qs("#who").textContent = `${me.name} · ${me.input_label}`;
+qs("#who").textContent = `${me.name}, ${me.input_label}`;
 if (me.outputs.includes("large_print")) document.documentElement.classList.add("large-print");
 const signs = me.input === "asl_video";
 if (!signs) {
@@ -98,7 +98,7 @@ function renderPartner() {
   } else {
     qs("#partner-pill").replaceChildren(pill("idle", others.length ? `${others.length} other${others.length > 1 ? "s" : ""} here` : "Waiting for others"));
     box.replaceChildren(el("div", {}, el("strong", {}, others.length ? "Others in this room" : "Nobody else is here yet"),
-      el("p", {}, others.length ? others.map((p) => `${p.name} (${p.output_labels.join(", ")})`).join(" · ")
+      el("p", {}, others.length ? others.map((p) => `${p.name} (${p.output_labels.join(", ")})`).join(", ")
         : `Ask your conversation partner to open BRIDGE and join room “${roomId}”.`)));
     qs("#typing").textContent = "";
   }
@@ -140,7 +140,7 @@ async function enableCamera() {
     qs("#preview").srcObject = stream;
     qs("#overlay").hidden = true;
     const s = stream.getVideoTracks()[0].getSettings();
-    qs("#cam-status").textContent = `Camera on · ${s.width || "?"}×${s.height || "?"}`;
+    qs("#cam-status").textContent = `Camera on, ${s.width || "?"}×${s.height || "?"}`;
     setState("idle");
     setSteps("record");
     qs("#record").focus();
@@ -221,7 +221,7 @@ function startRecording() {
   qs("#job-status").textContent = auto ? `Recording. It stops by itself after ${auto} seconds, or press Stop.` : "Recording. Press Stop when you're done.";
   recTimer = setInterval(() => {
     const s = Math.floor((Date.now() - recStart) / 1000);
-    const left = auto ? ` · ${Math.max(0, auto - s)} s left` : "";
+    const left = auto ? `, ${Math.max(0, auto - s)} s left` : "";
     qs("#rec-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${left}`;
   }, 250);
   if (auto) autoStopTimer = setTimeout(stopRecording, auto * 1000);
@@ -289,7 +289,7 @@ function showReview(job) {
   qs("#original").replaceChildren(job.text
     ? el("span", {}, "Original machine translation (kept for reference): ", el("q", {}, job.text))
     : el("span", {}, "Sign-Speak returned no text. Type what you signed, or sign it again."));
-  const tags = [pill(job.mode === "mock" ? "warn" : "ok", job.mode === "mock" ? "MOCK translation" : `IRIS 5 · ${job.model}`)];
+  const tags = [pill(job.mode === "mock" ? "warn" : "ok", job.mode === "mock" ? "MOCK translation" : `IRIS 5, ${job.model}`)];
   if (typeof job.assessment?.min_confidence === "number") tags.push(el("span", { class: "small muted" }, `confidence ${Math.round(job.assessment.min_confidence * 100)}%`));
   if (job.video_seconds) tags.push(el("span", { class: "small muted" }, `${job.video_seconds.toFixed(1)} s of video`));
   qs("#review-tags").replaceChildren(...tags);

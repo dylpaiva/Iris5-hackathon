@@ -113,7 +113,7 @@ with sync_playwright() as p:
 
     # --- connect: the page reads the descriptor and tells the server the display's real size
     b.locator("#usb-connect").click()
-    expect(b.locator("#usb-pill")).to_contain_text("Fake HID Braille 20 · 20 cells")
+    expect(b.locator("#usb-pill")).to_contain_text("Fake HID Braille 20, 20 cells")
     expect(b.locator("#usb-status")).to_contain_text("20 routing keys")
     expect(b.locator("#hw-pill")).to_contain_text("Braille display connected")
     expect(b.locator("#display-kind")).to_contain_text("Mirroring hardware")

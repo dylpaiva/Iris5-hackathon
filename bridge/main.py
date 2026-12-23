@@ -244,7 +244,7 @@ class Hub:
                     notes.append("mock translation")
                 if (tr.get("assessment") or {}).get("uncertain") and not msg.edited:
                     notes.append("translation may be incomplete")
-                await slot.station.deliver(msg.id, msg.author_name, msg.text, "; ".join(notes))
+                item = await slot.station.deliver(msg.id, msg.author_name, msg.text, "; ".join(notes))
                 hw = slot.station.hardware()
                 web = slot.station.web_device
                 if web:
@@ -254,6 +254,9 @@ class Hub:
                     record["braille"] = {"kind": "virtual" if st0.extra.get("virtual") else "hardware", "label": st0.label}
                 else:
                     record["braille"] = {"kind": "simulator", "label": "Virtual braille board"}
+                # the exact cells that went out, so the sender can see what the reader got
+                record["braille"]["cells"] = item.cells
+                record["braille"]["table"] = slot.station.table
             msg.delivered_to[p.id] = record
         await self.broadcast(room.id, {"type": "message", "message": msg.public()})
 

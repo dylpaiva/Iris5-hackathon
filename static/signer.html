@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BRIDGE · Signer</title>
+  <title>Signer | BRIDGE</title>
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
@@ -19,22 +19,16 @@
     <button class="btn btn-secondary" id="leave" type="button">Leave</button>
   </header>
 
-  <main id="main" class="grid grid-signer">
+  <main id="main" class="split">
     <h1 class="visually-hidden">BRIDGE signer: sign a message and follow the conversation</h1>
-    <!-- LEFT: camera + review -->
-    <section class="stack" aria-labelledby="sign-h">
-      <div class="card" id="camera-card">
-        <div class="card-head">
-          <h2 id="sign-h">Sign your message</h2>
-          <span class="row">
-            <span class="small muted" id="cam-status">Camera off</span>
-            <button class="btn btn-secondary" id="cam-off" type="button" hidden>Turn off camera</button>
-          </span>
-        </div>
+
+    <section class="stage" aria-labelledby="sign-h">
+      <div id="camera-card">
+        <h2 id="sign-h" class="visually-hidden">Sign your message</h2>
         <div class="camera">
           <video id="preview" autoplay playsinline muted aria-label="Your camera preview"></video>
           <div class="frame-guide" aria-hidden="true"></div>
-          <span class="rec-badge" id="rec-badge" hidden>REC <span id="rec-time">0:00</span></span>
+          <span class="rec-badge" id="rec-badge" hidden>Recording <span id="rec-time">0:00</span></span>
           <div class="overlay" id="overlay">
             <div>
               <p id="overlay-text">BRIDGE needs your camera to see your signing.</p>
@@ -42,102 +36,102 @@
             </div>
           </div>
         </div>
-
-        <div class="row mt-10">
-          <button class="btn btn-record" id="record" type="button" aria-pressed="false" disabled>
-            Start signing
-          </button>
-          <button class="btn btn-secondary" id="cancel" type="button" hidden>Cancel</button>
-          <span class="spacer grow"></span>
-          <label class="small" for="autostop">Stop automatically after</label>
-          <select class="field w-auto" id="autostop">
-            <option value="0">Off</option>
-            <option value="5">5 s</option>
-            <option value="10" selected>10 s</option>
-            <option value="15">15 s</option>
-            <option value="30">30 s</option>
-          </select>
-          <label class="check small"><input type="checkbox" id="countdown" checked> 3-second countdown</label>
+        <div class="camera-bar small">
+          <span class="muted" id="cam-status">Camera off</span>
+          <button class="btn-link small" id="cam-off" type="button" hidden>Turn off camera</button>
         </div>
-        <p class="small muted mt-5 mb-0">
-          Shortcut: <span class="kbd">Alt</span> + <span class="kbd">R</span> starts and stops recording from anywhere on the page.
-        </p>
+
+        <div class="controls">
+          <button class="btn btn-record" id="record" type="button" aria-pressed="false" disabled>Start signing</button>
+          <button class="btn btn-secondary" id="cancel" type="button" hidden>Cancel</button>
+          <div class="opts small">
+            <label for="autostop">Stop after</label>
+            <select class="field w-auto" id="autostop">
+              <option value="0">Off</option>
+              <option value="5">5 s</option>
+              <option value="10" selected>10 s</option>
+              <option value="15">15 s</option>
+              <option value="30">30 s</option>
+            </select>
+            <label class="check"><input type="checkbox" id="countdown" checked> Count down from 3</label>
+          </div>
+        </div>
+        <p class="small muted mt-6 mb-0 desk-only"><span class="kbd">Alt</span> <span class="kbd">R</span> starts and stops recording from anywhere on the page.</p>
 
         <ol class="stepper" id="stepper" aria-label="Translation progress">
           <li data-step="record">Record</li>
           <li data-step="upload">Upload</li>
           <li data-step="translate">Translate</li>
-          <li data-step="review">Review &amp; send</li>
+          <li data-step="review">Check and send</li>
         </ol>
         <p id="job-status" class="small muted mt-6 mb-0" role="status" aria-live="polite"></p>
       </div>
 
-      <div class="card review" id="review" hidden aria-labelledby="review-h">
-        <div class="card-head">
-          <h2 id="review-h">Check the English before sending</h2>
+      <div class="panel review" id="review" hidden aria-labelledby="review-h">
+        <div class="section-head">
+          <h2 id="review-h">Check the English before it's sent</h2>
           <span id="review-tags" class="row"></span>
         </div>
         <div id="uncertain" class="banner warn mb-8" role="alert" hidden>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 10v5M12 18v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <div><strong>This translation may be incomplete.</strong><p id="uncertain-reasons"></p></div>
         </div>
-        <label class="lbl" for="draft">English that will be sent</label>
+        <label class="lbl" for="draft">English to send</label>
         <textarea id="draft" aria-describedby="original"></textarea>
         <p class="original" id="original"></p>
-        <label class="check small mt-5"><input type="checkbox" id="share-correction">
-          If I change the text, send my correction to Sign-Speak to help improve IRIS (off by default)</label>
-        <div class="row mt-8">
+        <div class="row mt-10">
           <button class="btn btn-primary" id="send" type="button">Send <span class="kbd">Ctrl</span><span class="kbd">Enter</span></button>
           <button class="btn btn-secondary" id="rerecord" type="button">Sign it again</button>
+          <span class="spacer"></span>
           <button class="btn btn-danger" id="discard" type="button">Discard</button>
         </div>
+        <label class="check small mt-10"><input type="checkbox" id="share-correction">
+          If I change the text, send my correction to Sign-Speak to help improve IRIS</label>
       </div>
 
-      <div class="card" id="error-card" hidden>
+      <div class="panel" id="error-card" hidden>
         <div class="banner bad" role="alert">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9l6 6M15 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <div><strong>The translation didn't work.</strong><p id="error-text"></p></div>
         </div>
         <div class="row mt-8">
-          <button class="btn btn-primary" id="retry" type="button">Try signing again</button>
-          <button class="btn btn-secondary" id="type-instead" type="button">Type instead</button>
+          <button class="btn btn-primary" id="retry" type="button">Sign it again</button>
+          <button class="btn btn-secondary" id="type-instead" type="button">Type it instead</button>
         </div>
       </div>
 
-      <details class="card" id="typed-card">
+      <details class="fold" id="typed-card">
         <summary id="typed-summary">Type a message instead</summary>
-        <form id="typed-form" class="stack mt-8 gap-6">
+        <form id="typed-form" class="stack gap-6">
           <label class="lbl visually-hidden" for="typed">Message</label>
-          <textarea class="field" id="typed" rows="2" placeholder="e.g. One moment please"></textarea>
+          <textarea class="field" id="typed" rows="2" placeholder="For example: one moment, please"></textarea>
           <div class="row end"><button class="btn btn-primary" type="submit">Send typed message</button></div>
         </form>
       </details>
     </section>
 
-    <!-- RIGHT: conversation -->
-    <section class="stack" aria-labelledby="convo-h">
-      <div class="card">
-        <div class="card-head">
+    <aside class="side" aria-labelledby="convo-h">
+      <section>
+        <div class="section-head">
           <h2 id="convo-h">Conversation</h2>
           <span class="small muted" id="room-label"></span>
         </div>
-        <div id="partner-detail" class="banner info small mb-8"></div>
+        <div id="partner-detail" class="partner"></div>
         <ol class="convo" id="convo"></ol>
         <p class="typing" id="typing" aria-live="polite"></p>
-      </div>
-      <div class="card">
-        <h2>Privacy</h2>
+      </section>
+      <details class="fold">
+        <summary>Transcript and privacy</summary>
         <label class="check"><input type="checkbox" id="keep" aria-describedby="consent-status"> I agree to keeping a transcript of this conversation</label>
         <p class="small muted mt-5" id="consent-status" aria-live="polite"></p>
-        <div class="row mt-6">
+        <div class="row">
           <button class="btn btn-secondary" id="download" type="button" disabled>Download transcript</button>
           <button class="btn btn-danger" id="clear" type="button">Clear conversation</button>
         </div>
-        <p class="small muted mt-6 mb-0">BRIDGE doesn't save recordings or conversations. A transcript can only be
-          downloaded once everyone in the conversation agrees. Automated translation isn't a substitute for a
-          qualified interpreter in high-stakes settings.</p>
-      </div>
-    </section>
+        <p class="small muted mt-8 mb-0">BRIDGE doesn't save recordings. A transcript can be downloaded only once everyone in the
+          conversation agrees. Automated translation isn't a substitute for a qualified interpreter in high-stakes settings.</p>
+      </details>
+    </aside>
   </main>
 
   <script type="module" src="/static/js/signer.js"></script>

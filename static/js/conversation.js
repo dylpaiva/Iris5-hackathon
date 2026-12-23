@@ -1,5 +1,5 @@
 // Conversation list, privacy controls and leaving, shared by the signer and braille pages.
-import { api, qs, el, fmtTime, announce, session, SOURCE_LABEL } from "/static/js/common.js";
+import { api, qs, el, fmtTime, announce, session, tactile, SOURCE_LABEL } from "/static/js/common.js";
 
 export function messageItem(m, me, room) {
   const mine = m.author_id === me;
@@ -31,9 +31,16 @@ export function messageItem(m, me, room) {
       el("time", { datetime: new Date(m.created_at * 1000).toISOString() }, fmtTime(m.created_at)),
       ...tags),
     el("div", { class: "text", lang: "en" }, m.text),
-    m.braille_cells ? el("div", { class: "cells", "aria-hidden": "true", title: "As typed in braille" }, m.braille_cells) : null,
+    brailleOf(m) ? el("div", { title: m.braille_cells ? "As typed in braille" : "As it went to the braille display" }, tactile(brailleOf(m), { size: "sm" })) : null,
     foot.length ? el("div", { class: "foot" }, ...foot) : null,
   );
+}
+
+// The braille behind a message: what a braille author typed, or the cells sent to a display.
+function brailleOf(m) {
+  if (m.braille_cells) return m.braille_cells;
+  for (const rec of Object.values(m.delivered_to || {})) if (rec.braille?.cells) return rec.braille.cells;
+  return "";
 }
 
 /** Render incrementally: existing items stay in place, so assistive tech isn't

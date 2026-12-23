@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BRIDGE · Start a conversation</title>
+  <title>Start a conversation | BRIDGE</title>
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
-<body>
+<body class="home">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="/" id="brand">BRIDGE</a>
@@ -19,87 +19,86 @@
   <main id="main">
     <section class="hero">
       <h1>Talk across sign and braille.</h1>
-      <p>BRIDGE lets a Deaf person who signs and a DeafBlind person who reads braille hold one conversation.
-         Signing is translated to English by Sign-Speak IRIS&nbsp;5 and sent to a refreshable braille display.
-         Braille replies come back as English text.</p>
+      <div id="hero-braille"></div>
+      <p>One person signs to a camera. The other reads on a braille display and replies with braille keys.
+         Sign-Speak IRIS&nbsp;5 turns the signing into English, BRIDGE turns that English into braille, and the
+         signer checks every message before it goes.</p>
     </section>
 
-    <form id="join" class="stack" novalidate>
-      <div class="card">
-        <fieldset>
-          <legend>How do you take part?</legend>
-          <div class="roles" id="roles">
-            <label class="role">
-              <input type="radio" name="role" value="signer" checked>
-              <span class="t">I sign (ASL)</span>
-              <span class="d">Use your camera. Review the English before it's sent.</span>
-              <span class="io d"><strong>Send:</strong> ASL video · <strong>Receive:</strong> on-screen English</span>
-            </label>
-            <label class="role">
-              <input type="radio" name="role" value="braille">
-              <span class="t">I read braille</span>
-              <span class="d">Use your own braille display with VoiceOver, JAWS or NVDA, or the on-screen braille board. Reply with braille keys.</span>
-              <span class="io d"><strong>Send:</strong> braille keyboard · <strong>Receive:</strong> braille display</span>
-            </label>
-            <label class="role">
-              <input type="radio" name="role" value="hearing">
-              <span class="t">I type</span>
-              <span class="d">For a helper, interpreter or anyone joining from a keyboard.</span>
-              <span class="io d"><strong>Send:</strong> typed English · <strong>Receive:</strong> text and speech</span>
-            </label>
-          </div>
-        </fieldset>
+    <form id="join" class="join" novalidate>
+      <fieldset>
+        <legend>How do you take part?</legend>
+        <div class="roles" id="roles">
+          <label class="role">
+            <input type="radio" name="role" value="signer" checked>
+            <span class="t">I sign</span>
+            <span class="d">Sign to your camera in ASL. You check the English before it's sent.</span>
+            <span class="io">You send signing and read replies on screen.</span>
+          </label>
+          <label class="role">
+            <input type="radio" name="role" value="braille">
+            <span class="t">I read braille</span>
+            <span class="d">Use your own display with VoiceOver, JAWS or NVDA, or connect it to this page.</span>
+            <span class="io">You read on your display and reply with braille keys.</span>
+          </label>
+          <label class="role">
+            <input type="radio" name="role" value="hearing">
+            <span class="t">I type</span>
+            <span class="d">For a helper, support person or anyone joining from a keyboard.</span>
+            <span class="io">You type and read replies on screen.</span>
+          </label>
+        </div>
+      </fieldset>
 
-        <details class="mt-10">
-          <summary>Customise how I send and receive</summary>
-          <div class="grid cols-2 mt-8">
-            <fieldset>
-              <legend class="small">I send with</legend>
-              <div class="checks" id="inputs"></div>
-            </fieldset>
-            <fieldset>
-              <legend class="small">I receive as</legend>
-              <div class="checks" id="outputs"></div>
-            </fieldset>
-          </div>
-        </details>
-      </div>
-
-      <div class="card grid cols-join">
+      <div class="join-fields" id="join-fields">
         <div>
           <label class="lbl" for="name">Your name</label>
           <input class="field" id="name" name="name" autocomplete="given-name" maxlength="40" required>
+          <span class="hint">Shown to the other person.</span>
         </div>
         <div>
           <label class="lbl" for="room">Room code</label>
           <input class="field" id="room" name="room" value="demo" pattern="[a-z0-9-]{1,32}" maxlength="32"
                  aria-describedby="room-hint">
-          <span id="room-hint" class="small muted">Both people use the same code.</span>
+          <span id="room-hint" class="hint">You both type the same code.</span>
         </div>
         <div id="access-wrap" hidden>
           <label class="lbl" for="access">Access code</label>
           <input class="field" id="access" name="access" autocomplete="off" maxlength="200" aria-describedby="access-hint">
-          <span id="access-hint" class="small muted">This BRIDGE is private. Ask whoever set it up.</span>
+          <span id="access-hint" class="hint">Ask whoever set up this BRIDGE.</span>
         </div>
         <button class="btn btn-primary" type="submit">Join conversation</button>
       </div>
-      <p id="join-error" class="banner bad" role="alert" hidden></p>
+
+      <details class="fold">
+        <summary>Change how I send and receive</summary>
+        <div class="cols-2">
+          <fieldset>
+            <legend class="small">I send with</legend>
+            <div class="checks" id="inputs"></div>
+          </fieldset>
+          <fieldset>
+            <legend class="small">I receive as</legend>
+            <div class="checks" id="outputs"></div>
+          </fieldset>
+        </div>
+      </details>
+      <p id="join-error" class="banner bad mb-0" role="alert" hidden></p>
     </form>
 
-    <section class="grid cols-2 mt-12">
-      <div class="card notice">
-        <h2>Before you rely on it</h2>
-        <p>BRIDGE uses automated sign language recognition. It can miss or misread signs. The signer always
-           reviews the English before it's sent, and messages say when the translation was uncertain.</p>
-        <p><strong>For medical, legal, emergency or other high-stakes conversations, use a qualified
-           ASL interpreter or a DeafBlind interpreter / Support Service Provider.</strong></p>
+    <section class="facts" aria-label="Before you start">
+      <div>
+        <h2>Not an interpreter</h2>
+        <p>Automated sign recognition can miss or misread signs. The signer checks the English before it's sent,
+           and messages say when a translation was uncertain.</p>
+        <p><strong>For medical, legal or emergency conversations, book a qualified ASL interpreter, or a DeafBlind
+           interpreter or Support Service Provider.</strong></p>
       </div>
-      <div class="card notice">
-        <h2>Your privacy</h2>
-        <p>Video is sent to Sign-Speak for translation and deleted from BRIDGE as soon as it's uploaded.
-           Conversations live only in this server's memory and disappear when you clear the room or stop the server.
-           Nothing is saved unless everyone turns on <em>Keep transcript</em>.</p>
-        <p class="small muted">Sign-Speak keeps translation results for up to 30 days under its own terms.</p>
+      <div>
+        <h2>What BRIDGE keeps</h2>
+        <p>Video goes to Sign-Speak for translation and is deleted from BRIDGE once it's uploaded. Messages live only in
+           this server's memory until the room is cleared. A transcript can be saved only if everyone agrees.</p>
+        <p>Sign-Speak keeps translation results for up to 30 days under its own terms.</p>
       </div>
     </section>
   </main>

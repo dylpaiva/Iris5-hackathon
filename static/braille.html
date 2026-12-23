@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BRIDGE · Braille</title>
+  <title>Braille | BRIDGE</title>
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
@@ -18,117 +18,111 @@
     <button class="btn btn-secondary" id="leave" type="button">Leave</button>
   </header>
 
-  <main id="main" class="grid grid-braille">
+  <main id="main">
     <h1 class="visually-hidden">BRIDGE braille station: read messages and reply in braille</h1>
-    <!-- Latest message for screen-reader users: their screen reader brailles this automatically -->
-    <div class="card span-all" aria-labelledby="latest-h">
-      <div class="card-head">
-        <h2 id="latest-h">Latest message</h2>
-        <span class="small muted" id="latest-meta"></span>
-      </div>
-      <p id="latest" class="text latest-text" aria-live="assertive" aria-atomic="true">No messages yet.</p>
-    </div>
+    <div class="split">
 
-    <!-- The main way in: the reader's own screen reader drives their own braille display -->
-    <div class="card span-all" id="sr-card" aria-labelledby="sr-h">
-      <div class="card-head"><h2 id="sr-h">Reply with your screen reader</h2></div>
-      <p class="small muted">Using your own braille display with VoiceOver, JAWS or NVDA? New messages above are announced, and your
-        screen reader shows them on your display. Type your reply here with your display's braille keys, then press Enter.
-        Your screen reader turns your braille into text.</p>
-      <form id="reply-form" class="stack gap-6">
+    <div class="stage">
+      <!-- The latest message. A screen reader announces it and shows it on the reader's own display. -->
+      <section class="latest" aria-labelledby="latest-h">
+        <h2 id="latest-h" class="who-said">Latest message <span id="latest-meta"></span></h2>
+        <p id="latest" class="latest-text" aria-live="assertive" aria-atomic="true">No messages yet.</p>
+        <div id="latest-braille"></div>
+      </section>
+
+      <!-- The main way to reply: the reader's own screen reader turns their braille keys into text here -->
+      <form id="reply-form" aria-labelledby="sr-h">
+        <h2 id="sr-h" class="visually-hidden">Reply with your screen reader</h2>
         <label class="lbl" for="reply">Your reply</label>
-        <textarea class="field" id="reply" rows="2"></textarea>
-        <div class="row end"><button class="btn btn-primary" type="submit">Send reply</button></div>
-      </form>
-    </div>
-
-    <!-- A display plugged into the reader's own computer, driven by this page (WebHID) -->
-    <div class="card span-all" id="usb-card" aria-labelledby="usb-h">
-      <div class="card-head">
-        <h2 id="usb-h">Connect your braille display to this page</h2>
-        <span id="usb-pill"></span>
-      </div>
-      <div id="usb-supported" hidden>
-        <p class="small muted">Plug your display in with USB, or pair it with Bluetooth, then press <strong>Connect display</strong> and pick it.
-          BRIDGE then puts messages on it and reads its keys itself: type with the dot keys, dot 8 or space with dot 8 sends,
-          dot 7 deletes, the routing keys move the cursor, and the panning keys scroll.</p>
-        <p class="small muted">Before you connect, turn off your screen reader's braille output, or the two will write to the display at the same time.
-          This works with displays that use the standard HID braille protocol. Many newer displays do, and some need "HID mode" turned on in their settings.</p>
-        <div class="row mt-8">
-          <button class="btn btn-primary" id="usb-connect" type="button">Connect display</button>
-          <button class="btn btn-secondary" id="usb-disconnect" type="button" hidden>Disconnect display</button>
-          <span class="small" id="usb-status" role="status" aria-live="polite"></span>
+        <div class="reply-row">
+          <textarea class="field" id="reply" rows="1" aria-describedby="reply-hint"></textarea>
+          <button class="btn btn-primary" type="submit">Send reply</button>
         </div>
-      </div>
-      <p class="small muted mb-0" id="usb-unsupported" hidden>This browser can't connect to a braille display directly. That works in Chrome or Edge on a computer.
-        You can still read and reply with your screen reader above.</p>
+        <p class="small muted mt-5 mb-0" id="reply-hint">Write with your display's braille keys through VoiceOver, JAWS or NVDA. Enter sends.</p>
+      </form>
+
     </div>
 
-    <!-- The braille display: the virtual board, or a mirror of the physical display -->
-    <div class="card span-all" aria-labelledby="display-h">
-      <div class="card-head">
-        <h2 id="display-h">Braille display</h2>
-        <span id="display-kind"></span>
-      </div>
-      <div id="sim-banner" class="banner sim small mb-8" hidden>
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>
-        <div><strong>Virtual board, not hardware.</strong><p>No physical braille display is connected. The board below shows exactly the cells a display would get, and its keys send the same key presses a display sends.</p></div>
-      </div>
-      <div id="board"></div>
-      <p class="small muted mt-6 mb-0" id="dots-readout"></p>
-      <div class="row mt-8">
-        <label class="small" for="table">Braille code
-          <select class="field w-auto ml-4" id="table"></select>
-        </label>
-        <span class="spacer"></span>
-        <button class="btn btn-secondary" id="popout" type="button">Open board in its own window</button>
-      </div>
+    <aside class="side">
+      <section aria-labelledby="convo-h">
+        <div class="section-head">
+          <h2 id="convo-h">Conversation</h2>
+          <label class="check small"><input type="checkbox" id="speak"> Speak new messages</label>
+        </div>
+        <ol class="convo" id="convo"></ol>
+      </section>
+      <details class="fold">
+        <summary>Braille devices</summary>
+        <ul class="devices" id="devices"></ul>
+        <dl class="kv mt-8" id="engine"></dl>
+      </details>
+      <details class="fold">
+        <summary>Transcript and privacy</summary>
+        <label class="check"><input type="checkbox" id="keep" aria-describedby="consent-status"> I agree to keeping a transcript of this conversation</label>
+        <p class="small muted mt-5" id="consent-status" aria-live="polite"></p>
+        <div class="row">
+          <button class="btn btn-secondary" id="download" type="button" disabled>Download transcript</button>
+          <button class="btn btn-danger" id="clear" type="button">Clear conversation</button>
+        </div>
+      </details>
+    </aside>
     </div>
 
-    <section class="stack">
-      <!-- Reply being written -->
-      <div class="card" aria-labelledby="reply-h">
-        <div class="card-head"><h2 id="reply-h">Reply on the braille board or a display plugged into BRIDGE</h2></div>
-        <p class="small muted">Type on your braille display's keys, or on the board's keys above. On a computer keyboard, click the board's keys first, then
-          <span class="kbd">F</span><span class="kbd">D</span><span class="kbd">S</span> = dots 1 2 3,
-          <span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span> = dots 4 5 6,
-          <span class="kbd">A</span> dot 7, <span class="kbd">;</span> dot 8. Press the keys of a cell together and release to type.
-          <span class="kbd">Enter</span> sends, <span class="kbd">Backspace</span> deletes. The routing key over a cell moves the cursor there.</p>
+      <!-- The braille display: one connected to this page, a display plugged into the server, or the virtual board -->
+    <section class="wide" aria-labelledby="display-h">
+        <div class="section-head">
+          <h2 id="display-h">Braille display</h2>
+          <span id="display-kind"></span>
+        </div>
+
+        <div id="usb-card" class="mb-8">
+          <div id="usb-supported" hidden>
+            <div class="row">
+              <button class="btn btn-primary" id="usb-connect" type="button">Connect display</button>
+              <button class="btn btn-secondary" id="usb-disconnect" type="button" hidden>Disconnect display</button>
+              <span id="usb-pill"></span>
+              <span class="small" id="usb-status" role="status" aria-live="polite"></span>
+            </div>
+            <p class="small muted mt-6 mb-0">Plug in your display with USB or pair it with Bluetooth. Turn off your screen reader's braille output first, so only BRIDGE writes to it.</p>
+            <details class="small mt-6">
+              <summary>Which displays work, and which keys do what</summary>
+              <p class="mt-5">Displays that use the standard HID braille protocol. Many newer displays do, and some need "HID mode" turned on in their settings.
+                Type with the dot keys. Dot 8, or space with dot 8, sends. Dot 7 deletes. A routing key moves the cursor to its cell, and the panning keys scroll.</p>
+            </details>
+          </div>
+          <p class="small muted mb-0" id="usb-unsupported" hidden>To connect a display to this page, open BRIDGE in Chrome or Edge on a computer. Your screen reader still works here in any browser.</p>
+        </div>
+
+        <div id="sim-banner" class="banner sim small mb-8" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>
+          <div><strong>Virtual board, not hardware.</strong><p>It shows the cells a display would get, and its keys send the same presses a display's keys do.</p></div>
+        </div>
+        <div id="board"></div>
+        <p class="small muted mt-6 mb-0" id="dots-readout"></p>
+        <div class="row mt-8">
+          <label class="small" for="table">Braille code</label>
+          <select class="field w-auto" id="table"></select>
+          <span class="spacer"></span>
+          <button class="btn btn-secondary" id="popout" type="button">Open board in its own window</button>
+        </div>
+      </section>
+
+    <section class="mt-12" aria-labelledby="reply-h">
+        <h2 id="reply-h">Reply on the board or a connected display</h2>
         <div class="compose-preview" id="compose-text" aria-live="polite"></div>
         <div class="row mt-8">
           <button class="btn btn-primary" id="send-braille" type="button">Send reply</button>
           <button class="btn btn-secondary" id="discard-braille" type="button">Discard</button>
           <span class="small muted" id="compose-status" role="status"></span>
         </div>
-      </div>
-
-    </section>
-
-    <section class="stack">
-      <div class="card" aria-labelledby="dev-h">
-        <h2 id="dev-h">Braille devices</h2>
-        <ul class="devices" id="devices"></ul>
-        <dl class="kv mt-8" id="engine"></dl>
-      </div>
-      <div class="card">
-        <div class="card-head">
-          <h2>Conversation</h2>
-          <label class="check small"><input type="checkbox" id="speak"> Speak new messages</label>
-        </div>
-        <ol class="convo" id="convo"></ol>
-      </div>
-      <div class="card">
-        <h2>Privacy</h2>
-        <label class="check"><input type="checkbox" id="keep" aria-describedby="consent-status"> I agree to keeping a transcript of this conversation</label>
-        <p class="small muted mt-5" id="consent-status" aria-live="polite"></p>
-        <div class="row mt-6">
-          <button class="btn btn-secondary" id="download" type="button" disabled>Download transcript</button>
-          <button class="btn btn-danger" id="clear" type="button">Clear conversation</button>
-        </div>
-      </div>
-    </section>
+        <p class="keyguide mt-8 mb-0">On a computer keyboard, click the board's keys first. Then
+          <span class="kbd">F</span><span class="kbd">D</span><span class="kbd">S</span> are dots 1 2 3,
+          <span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span> are dots 4 5 6,
+          <span class="kbd">A</span> is dot 7 and <span class="kbd">;</span> is dot 8. Press a cell's keys together and let go to type it.
+          <span class="kbd">Enter</span> sends and <span class="kbd">Backspace</span> deletes.</p>
+      </section>
   </main>
-  <footer class="page">BRIDGE uses automated translation. For high-stakes conversations, use a qualified DeafBlind interpreter or Support Service Provider.</footer>
+  <footer class="page">BRIDGE uses automated translation. For high-stakes conversations, book a qualified DeafBlind interpreter or Support Service Provider.</footer>
 
   <script type="module" src="/static/js/braille.js"></script>
 </body>

@@ -1,7 +1,7 @@
 // Braille participant screen: the virtual braille board (or a mirror of the physical display),
 // reply status, device status, conversation.
 import {
-  api, qs, el, pill, params, connectSocket, announce, speak, brailleStatus, fmtTime, LOGO,
+  api, qs, el, pill, params, connectSocket, announce, speak, brailleStatus, fmtTime, tactile, LOGO,
 } from "/static/js/common.js";
 import { renderConversation, setupPrivacy, setupLeave, rejoin } from "/static/js/conversation.js";
 import { createBoard } from "/static/js/board.js";
@@ -61,7 +61,7 @@ function renderUsb() {
   qs("#usb-unsupported").hidden = ok;
   qs("#usb-connect").hidden = hid.connected;
   qs("#usb-disconnect").hidden = !hid.connected;
-  qs("#usb-pill").replaceChildren(hid.connected ? pill("ok", `${hid.label} · ${hid.columns} cells`) : ok ? pill("idle", "Not connected") : pill("idle", "Not available in this browser"));
+  qs("#usb-pill").replaceChildren(hid.connected ? pill("ok", `${hid.label}, ${hid.columns} cells`) : ok ? pill("idle", "Not connected") : pill("idle", "Not available in this browser"));
   if (hid.connected) usbStatus(`Connected: ${hid.label}, ${hid.columns} cells${hid.layout.routerCount ? `, ${hid.layout.routerCount} routing keys` : ""}.`);
 }
 qs("#usb-connect").addEventListener("click", async () => {
@@ -91,7 +91,7 @@ async function join() {
       "This profile doesn't receive braille, so the braille station isn't yours. ", el("a", { href: "/" }, "Back to start")));
     throw new Error("not the braille participant");
   }
-  qs("#who").textContent = `${me.name} · braille`;
+  qs("#who").textContent = `${me.name}, braille`;
   qs("#speak").checked = me.outputs.includes("speech");
   const sel = qs("#table");
   sel.replaceChildren(...station.tables.map((t) => el("option", { value: t.id }, t.label)));
@@ -117,8 +117,6 @@ function onEvent(evt) {
     renderConvo();
     const m = evt.message;
     if (m.author_id !== me.id) {
-      qs("#latest").textContent = `${m.author_name}: ${m.text}`;
-      qs("#latest-meta").textContent = fmtTime(m.created_at);
       if (qs("#speak").checked) speak(`${m.author_name} says ${m.text}`);
     } else {
       announce("Reply sent.");
@@ -134,11 +132,15 @@ function renderConvo() {
   if (renderPrivacy) renderPrivacy();
   const last = [...room.messages].reverse().find((m) => m.author_id !== me.id);
   if (last) {
-    qs("#latest").textContent = `${last.author_name}: ${last.text}`;
+    const line = `${last.author_name}: ${last.text}`;
+    if (qs("#latest").textContent !== line) qs("#latest").textContent = line;   // same text again would be re-announced
     qs("#latest-meta").textContent = fmtTime(last.created_at);
+    const cells = last.delivered_to?.[me.id]?.braille?.cells;
+    qs("#latest-braille").replaceChildren(cells ? tactile(cells) : "");
   } else if (!room.messages.length) {
     qs("#latest").textContent = "No messages yet.";
     qs("#latest-meta").textContent = "";
+    qs("#latest-braille").replaceChildren();
   }
 }
 
@@ -146,16 +148,16 @@ function renderStation() {
   const s = station;
   const bs = brailleStatus(s);
   const virtual = !!bs.hw?.extra?.virtual;
-  qs("#hw-pill").replaceChildren(pill(bs.kind, virtual ? bs.detail : bs.hw ? `${bs.text} · ${bs.detail}` : bs.text));
+  qs("#hw-pill").replaceChildren(pill(bs.kind, virtual ? bs.detail : bs.hw ? `${bs.text}, ${bs.detail}` : bs.text));
   const sim = !bs.hw;
   qs("#sim-banner").hidden = !sim;
   qs("#board").classList.toggle("virtual", sim || virtual);
   qs("#display-kind").replaceChildren(sim ? pill("sim", "Virtual board") : virtual ? pill("sim", "Mirroring BRLTTY test display") : pill("ok", "Mirroring hardware"));
   board.update(s);
   if (hid.connected) hid.write(s.window);
-  qs("#display-label").textContent = sim ? `Virtual braille board · ${s.columns} cells` : `Mirror of ${bs.hw.label} · ${s.columns} cells`;
-  qs("#display-pos").textContent = s.mode === "compose" ? "Writing reply" + (s.unread ? " · new message waiting" : "")
-    : s.count ? `Message ${s.index} of ${s.count} · page ${s.page} of ${s.pages}` : "Idle";
+  qs("#display-label").textContent = sim ? `Virtual braille board, ${s.columns} cells` : `Mirror of ${bs.hw.label}, ${s.columns} cells`;
+  qs("#display-pos").textContent = s.mode === "compose" ? "Writing reply" + (s.unread ? ", new message waiting" : "")
+    : s.count ? `Message ${s.index} of ${s.count}, page ${s.page} of ${s.pages}` : "Idle";
   qs("#dots-readout").textContent = s.window_dots ? `Dots: ${s.window_dots.split(" ").map((d) => (d === "0" ? "/" : d)).join(" ")}` : "";
   qs("#table").value = s.table;
 
@@ -175,7 +177,7 @@ function renderStation() {
       el("div", { class: "top" }, el("span", { class: "name" }, d.label), pill(kind, word)),
       el("div", { class: "detail" },
         [d.driver && `Driver: ${d.driver}`, d.model && `Model: ${d.model}`, d.columns ? `${d.columns}×${d.rows} cells` : null,
-         d.can_input ? "Braille keys: yes" : null].filter(Boolean).join(" · ")),
+         d.can_input ? "Braille keys: yes" : null].filter(Boolean).join(", ")),
       d.detail ? el("div", { class: "detail" }, d.detail) : null);
   }));
   const eng = s.translator;

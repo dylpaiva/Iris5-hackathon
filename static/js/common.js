@@ -111,12 +111,12 @@ export function brailleStatus(station) {
   if (!station) return { kind: "idle", text: "Braille: unknown", detail: "" };
   if (!Array.isArray(station) && station.web_device) {
     const w = station.web_device;
-    return { kind: "ok", text: "Braille display connected", detail: `${w.label} · ${w.columns} cells · in this browser`, hw: { label: w.label, extra: {}, web: true } };
+    return { kind: "ok", text: "Braille display connected", detail: `${w.label}, ${w.columns} cells, in this browser`, hw: { label: w.label, extra: {}, web: true } };
   }
   const devs = Array.isArray(station) ? station : station.devices || [];
   const hw = devs.find((d) => d.kind !== "simulator" && d.connected);
   if (hw) {
-    const size = hw.columns ? ` · ${hw.columns} cells` : "";
+    const size = hw.columns ? `, ${hw.columns} cells` : "";
     if (hw.extra && hw.extra.virtual) return { kind: "sim", text: "BRLTTY virtual display", detail: `${hw.label}${size}`, hw };
     return { kind: "ok", text: `Braille display connected`, detail: `${hw.label}${size}`, hw };
   }
@@ -124,14 +124,34 @@ export function brailleStatus(station) {
 }
 
 export function signspeakPill(cfg) {
-  if (cfg.signspeak_mode === "live") return pill("ok", `Sign-Speak live · ${cfg.signspeak_model}`);
-  return pill("warn", "Sign-Speak MOCK mode");
+  if (cfg.signspeak_mode === "live") return pill("ok", `Sign-Speak IRIS 5 live (${cfg.signspeak_model})`);
+  return pill("warn", "Mock translations: no Sign-Speak key set");
 }
 
+// The mark: braille letter B (dots 1 and 2) on a navy tile, over a red band, the stripe a
+// DeafBlind person's white cane carries.
 export const LOGO = `<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-  <rect x="1" y="1" width="30" height="30" rx="8" fill="currentColor" opacity=".08"/>
-  <path d="M5 21c4-8 18-8 22 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-  <circle cx="11" cy="10" r="2.2" fill="currentColor"/><circle cx="16" cy="10" r="2.2" fill="currentColor"/>
-  <circle cx="21" cy="10" r="2.2" fill="currentColor" opacity=".35"/>
-  <path d="M5 21v5M27 21v5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+  <rect width="32" height="32" rx="7" class="m-bg"/>
+  <path d="M0 24h32v1a7 7 0 0 1-7 7H7a7 7 0 0 1-7-7z" class="m-cane"/>
+  <circle cx="12" cy="8" r="3" class="m-dot"/><circle cx="12" cy="16.5" r="3" class="m-dot"/>
+  <circle cx="20.5" cy="8" r="1.4" class="m-dot" opacity=".35"/><circle cx="20.5" cy="16.5" r="1.4" class="m-dot" opacity=".35"/>
 </svg>`;
+
+/** Draw Unicode braille as raised dots, the way a tactile sign shows braille under print.
+ *  Purely visual (aria-hidden): screen readers get the print text, and braille readers get
+ *  real braille on their display. Words wrap at blank cells. */
+export function tactile(cells, { size = "" } = {}) {
+  const root = el("span", { class: `tactile ${size}`.trim(), "aria-hidden": "true" });
+  const eight = [...(cells || "")].some((ch) => (ch.codePointAt(0) - 0x2800) & 0xc0);
+  let word = el("span", { class: "tw" });
+  for (const ch of cells || "") {
+    const mask = ch.codePointAt(0) - 0x2800;
+    if (mask < 0 || mask > 255) continue;
+    if (mask === 0) { if (word.childNodes.length) root.append(word); word = el("span", { class: "tw" }); continue; }
+    const c = el("span", { class: eight ? "tc eight" : "tc" });
+    for (const d of eight ? [1, 4, 2, 5, 3, 6, 7, 8] : [1, 4, 2, 5, 3, 6]) c.append(el("i", { class: mask & (1 << (d - 1)) ? "on" : "" }));
+    word.append(c);
+  }
+  if (word.childNodes.length) root.append(word);
+  return root;
+}

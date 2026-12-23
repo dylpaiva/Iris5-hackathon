@@ -36,13 +36,13 @@ function render() {
   const bs = brailleStatus(s);
   const sim = !bs.hw;
   const virtual = sim || !!bs.hw?.extra?.virtual;
-  qs("#hw-pill").replaceChildren(pill(bs.kind, sim ? "Virtual board" : `${bs.text} · ${bs.detail}`));
+  qs("#hw-pill").replaceChildren(pill(bs.kind, sim ? "Virtual board" : `${bs.text}, ${bs.detail}`));
   qs("#sim-banner").hidden = !sim;
   qs("#board").classList.toggle("virtual", virtual);
   board.update(s);
-  qs("#display-label").textContent = sim ? `Virtual braille board · ${s.columns} cells` : `Mirror of ${bs.hw.label} · ${s.columns} cells`;
-  qs("#display-pos").textContent = s.mode === "compose" ? "Writing reply" + (s.unread ? " · new message waiting" : "")
-    : s.count ? `Message ${s.index} of ${s.count} · page ${s.page} of ${s.pages}` : "Idle";
+  qs("#display-label").textContent = sim ? `Virtual braille board, ${s.columns} cells` : `Mirror of ${bs.hw.label}, ${s.columns} cells`;
+  qs("#display-pos").textContent = s.mode === "compose" ? "Writing reply" + (s.unread ? ", new message waiting" : "")
+    : s.count ? `Message ${s.index} of ${s.count}, page ${s.page} of ${s.pages}` : "Idle";
   qs("#compose-text").textContent = s.compose_cells ? `Reads as: ${s.compose_text || "(not a complete word yet)"}` : "Nothing typed yet.";
   if (s.notice && s.notice !== lastNotice) announce(s.notice, true);
   lastNotice = s.notice;
