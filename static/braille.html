@@ -20,9 +20,7 @@
 
   <main id="main">
     <h1 class="visually-hidden">BRIDGE braille station: read messages and reply in braille</h1>
-    <div class="split">
-
-    <div class="stage">
+    <div class="stage reader-top">
       <!-- The latest message. A screen reader announces it and shows it on the reader's own display. -->
       <section class="latest" aria-labelledby="latest-h">
         <h2 id="latest-h" class="who-said">Latest message <span id="latest-meta"></span></h2>
@@ -43,7 +41,60 @@
 
     </div>
 
-    <aside class="side">
+      <!-- The braille display: one connected to this page, a display plugged into the server, or the virtual board -->
+    <section class="wide" aria-labelledby="display-h">
+        <div class="section-head">
+          <h2 id="display-h">Braille display</h2>
+          <span id="display-kind"></span>
+        </div>
+
+        <div id="usb-card" class="mb-8">
+          <div id="usb-supported" hidden>
+            <div class="row">
+              <button class="btn btn-primary" id="usb-connect" type="button">Connect display</button>
+              <button class="btn btn-secondary" id="usb-disconnect" type="button" hidden>Disconnect display</button>
+              <span id="usb-pill"></span>
+              <span class="small" id="usb-status" role="status" aria-live="polite"></span>
+            </div>
+            <details class="small mt-6">
+              <summary>How to connect a display</summary>
+              <p class="mt-5">Plug in your display with USB or pair it with Bluetooth. Turn off your screen reader's braille output first, so only BRIDGE writes to it.</p>
+              <p>Displays that use the standard HID braille protocol. Many newer displays do, and some need "HID mode" turned on in their settings.
+                Type with the dot keys. Dot 8, or space with dot 8, sends. Dot 7 deletes. A routing key moves the cursor to its cell, and the panning keys scroll.</p>
+            </details>
+          </div>
+          <p class="small muted mb-0" id="usb-unsupported" hidden>To connect a display to this page, open BRIDGE in Chrome or Edge on a computer. Your screen reader still works here in any browser.</p>
+        </div>
+
+        <div id="sim-banner" class="banner sim small mb-8" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>
+          <div><strong>Virtual board, not hardware.</strong><p>It shows the cells a display would get, and its keys send the same presses a display's keys do.</p></div>
+        </div>
+        <div id="board"></div>
+        <p class="small muted mt-6 mb-0" id="dots-readout" hidden></p>
+        <div class="row mt-8">
+          <label class="small" for="table">Braille code</label>
+          <select class="field w-auto" id="table"></select>
+          <span class="spacer"></span>
+          <button class="btn btn-secondary" id="popout" type="button">Open board in its own window</button>
+        </div>
+      </section>
+
+    <section class="mt-12" aria-labelledby="reply-h">
+        <h2 id="reply-h">Your braille reply</h2>
+        <div class="compose-preview" id="compose-text" aria-live="polite"></div>
+        <div class="row mt-8">
+          <button class="btn btn-primary" id="send-braille" type="button">Send braille reply</button>
+          <button class="btn btn-secondary" id="discard-braille" type="button">Discard</button>
+          <span class="small muted" id="compose-status" role="status"></span>
+        </div>
+        <details class="keyguide mt-8"><summary>Typing braille on a computer keyboard</summary><p class="mt-5 mb-0">Click the board's keys first. Then
+          <span class="kbd">F</span><span class="kbd">D</span><span class="kbd">S</span> are dots 1 2 3,
+          <span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span> are dots 4 5 6,
+          <span class="kbd">A</span> is dot 7 and <span class="kbd">;</span> is dot 8. Press a cell's keys together and let go to type it.
+          <span class="kbd">Enter</span> sends and <span class="kbd">Backspace</span> deletes.</p></details>
+      </section>
+    <div class="reader-bottom">
       <section aria-labelledby="convo-h">
         <div class="section-head">
           <h2 id="convo-h">Conversation</h2>
@@ -65,62 +116,7 @@
           <button class="btn btn-danger" id="clear" type="button">Clear conversation</button>
         </div>
       </details>
-    </aside>
     </div>
-
-      <!-- The braille display: one connected to this page, a display plugged into the server, or the virtual board -->
-    <section class="wide" aria-labelledby="display-h">
-        <div class="section-head">
-          <h2 id="display-h">Braille display</h2>
-          <span id="display-kind"></span>
-        </div>
-
-        <div id="usb-card" class="mb-8">
-          <div id="usb-supported" hidden>
-            <div class="row">
-              <button class="btn btn-primary" id="usb-connect" type="button">Connect display</button>
-              <button class="btn btn-secondary" id="usb-disconnect" type="button" hidden>Disconnect display</button>
-              <span id="usb-pill"></span>
-              <span class="small" id="usb-status" role="status" aria-live="polite"></span>
-            </div>
-            <p class="small muted mt-6 mb-0">Plug in your display with USB or pair it with Bluetooth. Turn off your screen reader's braille output first, so only BRIDGE writes to it.</p>
-            <details class="small mt-6">
-              <summary>Which displays work, and which keys do what</summary>
-              <p class="mt-5">Displays that use the standard HID braille protocol. Many newer displays do, and some need "HID mode" turned on in their settings.
-                Type with the dot keys. Dot 8, or space with dot 8, sends. Dot 7 deletes. A routing key moves the cursor to its cell, and the panning keys scroll.</p>
-            </details>
-          </div>
-          <p class="small muted mb-0" id="usb-unsupported" hidden>To connect a display to this page, open BRIDGE in Chrome or Edge on a computer. Your screen reader still works here in any browser.</p>
-        </div>
-
-        <div id="sim-banner" class="banner sim small mb-8" hidden>
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>
-          <div><strong>Virtual board, not hardware.</strong><p>It shows the cells a display would get, and its keys send the same presses a display's keys do.</p></div>
-        </div>
-        <div id="board"></div>
-        <p class="small muted mt-6 mb-0" id="dots-readout"></p>
-        <div class="row mt-8">
-          <label class="small" for="table">Braille code</label>
-          <select class="field w-auto" id="table"></select>
-          <span class="spacer"></span>
-          <button class="btn btn-secondary" id="popout" type="button">Open board in its own window</button>
-        </div>
-      </section>
-
-    <section class="mt-12" aria-labelledby="reply-h">
-        <h2 id="reply-h">Reply on the board or a connected display</h2>
-        <div class="compose-preview" id="compose-text" aria-live="polite"></div>
-        <div class="row mt-8">
-          <button class="btn btn-primary" id="send-braille" type="button">Send reply</button>
-          <button class="btn btn-secondary" id="discard-braille" type="button">Discard</button>
-          <span class="small muted" id="compose-status" role="status"></span>
-        </div>
-        <p class="keyguide mt-8 mb-0">On a computer keyboard, click the board's keys first. Then
-          <span class="kbd">F</span><span class="kbd">D</span><span class="kbd">S</span> are dots 1 2 3,
-          <span class="kbd">J</span><span class="kbd">K</span><span class="kbd">L</span> are dots 4 5 6,
-          <span class="kbd">A</span> is dot 7 and <span class="kbd">;</span> is dot 8. Press a cell's keys together and let go to type it.
-          <span class="kbd">Enter</span> sends and <span class="kbd">Backspace</span> deletes.</p>
-      </section>
   </main>
   <footer class="page">BRIDGE uses automated translation. For high-stakes conversations, book a qualified DeafBlind interpreter or Support Service Provider.</footer>
 

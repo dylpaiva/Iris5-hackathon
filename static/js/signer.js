@@ -231,7 +231,9 @@ function startRecording() {
   setSteps("record");
   // "Off" still stops at the server's limit, so a forgotten recording can't spend credit
   const auto = Number(qs("#autostop").value) || Math.floor(cfg.max_clip_seconds || 0);
-  qs("#job-status").textContent = auto ? `Recording. It stops by itself after ${auto} seconds, or press Stop.` : "Recording. Press Stop when you're done.";
+  const chosen = Number(qs("#autostop").value);
+  qs("#job-status").textContent = chosen ? `Recording. It stops by itself after ${chosen} seconds, or press Stop.`
+    : auto ? `Recording. Press Stop when you're done (it stops at ${auto} seconds at the latest).` : "Recording. Press Stop when you're done.";
   recTimer = setInterval(() => {
     const s = Math.floor((Date.now() - recStart) / 1000);
     const left = auto ? `, ${Math.max(0, auto - s)} s left` : "";
@@ -273,7 +275,7 @@ async function onRecorded() {
 
 const STATUS_TEXT = {
   transcoding: "Preparing video…",
-  uploading: "Sending to Sign-Speak…",
+  uploading: "Sending video to Sign-Speak…",
   queued: "Waiting in Sign-Speak's queue…",
   in_progress: "Sign-Speak is translating your signing…",
 };
@@ -300,7 +302,7 @@ function showReview(job) {
   const draft = qs("#draft");
   draft.value = job.text;
   qs("#original").replaceChildren(job.text
-    ? el("span", {}, "Original machine translation (kept for reference): ", el("q", {}, job.text))
+    ? el("span", {}, "Sign-Speak's original: ", el("q", {}, job.text))
     : el("span", {}, "Sign-Speak returned no text. Type what you signed, or sign it again."));
   const tags = [pill(job.mode === "mock" ? "warn" : "ok", job.mode === "mock" ? "MOCK translation" : `IRIS 5, ${job.model}`)];
   if (typeof job.assessment?.min_confidence === "number") tags.push(el("span", { class: "small muted" }, `confidence ${Math.round(job.assessment.min_confidence * 100)}%`));
@@ -311,7 +313,12 @@ function showReview(job) {
   qs("#uncertain").hidden = !unc;
   qs("#uncertain-reasons").textContent = unc ? job.assessment.reasons.join(" ") + " Check it, fix it, or sign it again." : "";
   qs("#job-status").textContent = "";
-  draft.focus();
+  // The original is only worth showing once the signer has changed something.
+  const original = qs("#original");
+  original.hidden = !!job.text;
+  draft.oninput = () => { original.hidden = !!job.text && draft.value.trim() === job.text.trim(); };
+  qs("#review").scrollIntoView({ block: "nearest" });   // keep the camera in view where there's room
+  draft.focus({ preventScroll: true });
   draft.setSelectionRange(draft.value.length, draft.value.length);
   announce(`Translation ready${unc ? ", but it may be incomplete" : ""}: ${job.text || "no text"}. Edit if needed, then press Control Enter to send.`);
 }
@@ -370,7 +377,10 @@ async function sendDraft() {
 }
 qs("#send").addEventListener("click", sendDraft);
 qs("#draft").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendDraft(); } });
-qs("#rerecord").addEventListener("click", async () => { await dropJob(); reset(); toggleRecord(); });
+qs("#rerecord").addEventListener("click", async () => {
+  await dropJob(); reset(); await toggleRecord();
+  (qs("#record").disabled ? qs("#cancel") : qs("#record")).focus();   // don't drop focus to the page
+});
 qs("#discard").addEventListener("click", async () => {
   await dropJob();
   reset();

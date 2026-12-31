@@ -43,7 +43,8 @@ function render() {
   qs("#display-label").textContent = sim ? `Virtual braille board, ${s.columns} cells` : `Mirror of ${bs.hw.label}, ${s.columns} cells`;
   qs("#display-pos").textContent = s.mode === "compose" ? "Writing reply" + (s.unread ? ", new message waiting" : "")
     : s.count ? `Message ${s.index} of ${s.count}, page ${s.page} of ${s.pages}` : "Idle";
-  qs("#compose-text").textContent = s.compose_cells ? `Reads as: ${s.compose_text || "(not a complete word yet)"}` : "Nothing typed yet.";
+  const reads = s.compose_cells ? `Reads as: ${s.compose_text || "(not a complete word yet)"}` : "Nothing typed yet.";
+  if (qs("#compose-text").textContent !== reads) qs("#compose-text").textContent = reads;   // live region: no repeats
   if (s.notice && s.notice !== lastNotice) announce(s.notice, true);
   lastNotice = s.notice;
   qs("#compose-status").textContent = s.notice || "";

@@ -136,7 +136,9 @@ function renderConvo() {
   if (renderPrivacy) renderPrivacy();
   const last = [...room.messages].reverse().find((m) => m.author_id !== me.id);
   if (last) {
-    const line = `${last.author_name}: ${last.text}`;
+    const notes = [last.translation?.mode === "mock" && "mock translation",
+      last.translation?.assessment?.uncertain && !last.edited && "translation may be incomplete"].filter(Boolean);
+    const line = `${last.author_name}: ${last.text}${notes.length ? ` (${notes.join("; ")})` : ""}`;
     if (qs("#latest").textContent !== line) qs("#latest").textContent = line;   // same text again would be re-announced
     qs("#latest-meta").textContent = fmtTime(last.created_at);
     const cells = last.delivered_to?.[me.id]?.braille?.cells;
@@ -166,7 +168,8 @@ function renderStation() {
   qs("#table").value = s.table;
 
   // reply
-  qs("#compose-text").textContent = s.compose_cells ? `Reads as: ${s.compose_text || "(not a complete word yet)"}` : "Nothing typed yet.";
+  const reads = s.compose_cells ? `Reads as: ${s.compose_text || "(not a complete word yet)"}` : "Nothing typed yet.";
+  if (qs("#compose-text").textContent !== reads) qs("#compose-text").textContent = reads;   // live region: no repeats
   qs("#send-braille").disabled = !s.compose_cells;
   if (s.notice && s.notice !== lastNotice) announce(s.notice, true);
   lastNotice = s.notice;

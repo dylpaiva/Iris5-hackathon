@@ -105,9 +105,11 @@ export function setupPrivacy(roomId, getRoom, getMe) {
     qs("#keep").checked = !!me?.consent_transcript;
     qs("#download").disabled = !room.keep_transcript;
     const waiting = room.consent_waiting_for || [];
-    qs("#consent-status").textContent = room.keep_transcript
+    const line = room.keep_transcript
       ? "Everyone agreed. You can download the transcript. BRIDGE still only holds it in memory."
       : waiting.length ? `Transcript off. Waiting for: ${waiting.join(", ")}.` : "Transcript off.";
+    // a live region: rewriting the same words would make screen readers repeat them
+    if (qs("#consent-status").textContent !== line) qs("#consent-status").textContent = line;
   };
 }
 

@@ -260,6 +260,9 @@ class BrailleStation:
         self.cursor = self.compose_start = 0
         self.notice = ""
         self.mode = "read"
+        if self.unread and self.items:   # like sending: show what arrived while they were writing
+            self.index, self.page = len(self.items) - 1, 0
+        self.unread = False
         await self.render()
 
     def _goto(self, idx: int) -> None:

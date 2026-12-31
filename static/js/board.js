@@ -227,10 +227,16 @@ export function createBoard(root, { sendEvent, setSize }) {
     if (ev) sendEvent(...ev);
   });
 
+  // A mouse or touch press on a board button hands the typing focus straight back to the
+  // braille keys, so the next chord types instead of silently going nowhere. Keyboard
+  // presses (detail 0) leave focus where it is.
+  function backToKeys(e) { if (e.detail > 0) deck.focus({ preventScroll: true }); }
+
   // ---------- routing keys (roving tabindex: one tab stop, arrows move along) ----------
   routing.addEventListener("click", (e) => {
     const b = e.target.closest(".rk");
     if (b) sendEvent("route", Number(b.dataset.cell));
+    backToKeys(e);
   });
   routing.addEventListener("keydown", (e) => {
     const b = e.target.closest(".rk");
@@ -246,7 +252,7 @@ export function createBoard(root, { sendEvent, setSize }) {
     next.focus();
   });
 
-  qsa("[data-ev]", root).forEach((b) => b.addEventListener("click", () => sendEvent(b.dataset.ev)));
+  qsa("[data-ev]", root).forEach((b) => b.addEventListener("click", (e) => { sendEvent(b.dataset.ev); backToKeys(e); }));
   size.addEventListener("change", () => setSize(Number(size.value)));
   showPrint.addEventListener("change", () => {
     root.classList.toggle("no-print", !showPrint.checked);
