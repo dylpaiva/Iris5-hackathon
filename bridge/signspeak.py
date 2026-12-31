@@ -345,8 +345,9 @@ class TranslationJob:
 
 
 async def poll_until_done(backend: TranslationBackend, remote_id: str, timeout_s: float,
-                          on_status=None, first_delay: float = 0.75, max_delay: float = 3.0) -> dict:
-    """Poll a job with gentle exponential backoff. Cancels the remote job on timeout."""
+                          on_status=None, first_delay: float = 0.5, max_delay: float = 1.5) -> dict:
+    """Poll a job with gentle backoff, capped at 1.5 s so a finished job is noticed quickly.
+    Cancels the remote job on timeout."""
     deadline = time.monotonic() + timeout_s
     delay = first_delay
     last_status = None
