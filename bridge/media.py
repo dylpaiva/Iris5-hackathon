@@ -2,7 +2,8 @@
 
 Browsers record WebM (Chrome/Firefox) or MP4 (Safari, newer Chrome). The Sign-Speak
 docs only show ``video/mp4`` examples, so when ffmpeg is available we re-encode every
-clip to a small H.264 MP4 with no audio track (audio isn't needed for sign recognition
+clip to an H.264 MP4 with no audio track (copying the video untouched when
+it already is H.264, which is what Chrome, Edge and Safari record) (audio isn't needed for sign recognition
 and dropping it is a privacy win). Temporary files are deleted immediately.
 """
 
@@ -42,14 +43,32 @@ async def _run(*args: str) -> tuple[int, bytes, bytes]:
     return proc.returncode or 0, out, err
 
 
-async def probe_seconds(path: Path) -> float | None:
+async def probe(path: Path, fmt: str | None = None) -> tuple[float | None, str | None]:
+    """(duration in seconds, codec of the first video stream). Pinned to local files and, for
+    uploads, to the demuxer we already sniffed, so a crafted file can't make ffprobe fetch anything."""
     if not FFPROBE:
-        return None
-    rc, out, _ = await _run(FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path))
+        return None, None
+    args = [FFPROBE, "-v", "error", "-protocol_whitelist", "file"]
+    if fmt:
+        args += ["-f", fmt]
+    args += ["-show_entries", "format=duration:stream=codec_type,codec_name", "-of", "json", str(path)]
+    rc, out, _ = await _run(*args)
+    if rc != 0:
+        return None, None
     try:
-        return float(json.loads(out)["format"]["duration"]) if rc == 0 else None
+        info = json.loads(out)
+    except ValueError:
+        return None, None
+    try:
+        seconds = float(info["format"]["duration"])
     except (KeyError, ValueError, TypeError):
-        return None
+        seconds = None
+    codec = next((st.get("codec_name") for st in info.get("streams", []) if st.get("codec_type") == "video"), None)
+    return seconds, codec
+
+
+async def probe_seconds(path: Path) -> float | None:
+    return (await probe(path))[0]
 
 
 class UnsupportedVideo(ValueError):
@@ -69,19 +88,33 @@ async def normalise_video(data: bytes) -> tuple[bytes, str, float | None]:
     if not FFMPEG:
         log.warning("ffmpeg not found; sending %s as-is", mime)
         return data, mime, None
+    demuxer = "mov" if mime == "video/mp4" else "matroska"
+    common = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
+              "-protocol_whitelist", "file", "-f", demuxer]
     with tempfile.TemporaryDirectory(prefix="bridge-") as tmp:
         src = Path(tmp) / "in.bin"
         dst = Path(tmp) / "out.mp4"
         src.write_bytes(data)
-        rc, _, err = await _run(
-            FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
-            "-protocol_whitelist", "file", "-f", "mov" if mime == "video/mp4" else "matroska", "-i", str(src),
-            "-an", "-vf", "scale='min(1280,iw)':-2,fps=30", "-c:v", "libx264", "-preset", "veryfast",
-            "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dst),
-        )
+        _, codec = await probe(src, demuxer)
+        rc = 1
+        if mime == "video/mp4" and codec == "h264":
+            # Chrome, Edge and Safari already record H.264 MP4. Copy the video as it is and only
+            # drop the audio: no re-encode, so this takes a fraction of a second even on a tiny
+            # hosting CPU (re-encoding a 10 s clip there took about a minute).
+            rc, _, err = await _run(*common, "-i", str(src), "-map", "0:v:0", "-an", "-c:v", "copy",
+                                    "-movflags", "+faststart", str(dst))
+            if rc != 0:
+                log.info("remux failed, re-encoding instead (%s)", err.decode(errors="replace")[-200:])
+        if rc != 0:
+            # WebM (Firefox, older Chrome) or anything unusual: re-encode, as cheaply as possible.
+            # 854 px wide (480p) is plenty for sign recognition and keeps the encode quick.
+            rc, _, err = await _run(
+                *common, "-i", str(src), "-an", "-vf", "scale='min(854,iw)':-2,fps=30", "-c:v", "libx264",
+                "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dst),
+            )
         if rc != 0 or not dst.exists():
             log.warning("ffmpeg failed (%s)", err.decode(errors="replace")[-300:])
             raise UnsupportedVideo("The recording couldn't be read. Try recording again.")
-        seconds = await probe_seconds(dst)
+        seconds, _ = await probe(dst)
         return dst.read_bytes(), "video/mp4", seconds
     # TemporaryDirectory removes both files here.
