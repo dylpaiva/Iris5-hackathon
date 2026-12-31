@@ -2,8 +2,8 @@
 
 Browsers record WebM (Chrome/Firefox) or MP4 (Safari, newer Chrome). The Sign-Speak
 docs only show ``video/mp4`` examples, so when ffmpeg is available we re-encode every
-clip to an H.264 MP4 with no audio track (copying the video untouched when
-it already is H.264, which is what Chrome, Edge and Safari record) (audio isn't needed for sign recognition
+clip to an H.264 MP4 with no audio track. When the clip already is plain H.264,
+which Chrome, Edge and Safari record, the video is copied untouched instead. (audio isn't needed for sign recognition
 and dropping it is a privacy win). Temporary files are deleted immediately.
 """
 
@@ -33,7 +33,11 @@ def sniff_mime(data: bytes) -> str:
 async def _run(*args: str) -> tuple[int, bytes, bytes]:
     proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
-        out, err = await proc.communicate()
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=120)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return 1, b"", b"timed out"
     except asyncio.CancelledError:
         # Cancelled translation: don't leave ffmpeg running in the background.
         if proc.returncode is None:
@@ -43,28 +47,31 @@ async def _run(*args: str) -> tuple[int, bytes, bytes]:
     return proc.returncode or 0, out, err
 
 
-async def probe(path: Path, fmt: str | None = None) -> tuple[float | None, str | None]:
-    """(duration in seconds, codec of the first video stream). Pinned to local files and, for
+async def probe(path: Path, fmt: str | None = None) -> tuple[float | None, dict]:
+    """(duration in seconds, facts about the first video stream: codec, pix_fmt, width, height, rotated). Pinned to local files and, for
     uploads, to the demuxer we already sniffed, so a crafted file can't make ffprobe fetch anything."""
     if not FFPROBE:
-        return None, None
+        return None, {}
     args = [FFPROBE, "-v", "error", "-protocol_whitelist", "file"]
     if fmt:
         args += ["-f", fmt]
-    args += ["-show_entries", "format=duration:stream=codec_type,codec_name", "-of", "json", str(path)]
+    args += ["-show_entries", "format=duration:stream=codec_type,codec_name,pix_fmt,width,height:stream_side_data=rotation:stream_tags=rotate", "-of", "json", str(path)]
     rc, out, _ = await _run(*args)
     if rc != 0:
-        return None, None
+        return None, {}
     try:
         info = json.loads(out)
     except ValueError:
-        return None, None
+        return None, {}
     try:
         seconds = float(info["format"]["duration"])
     except (KeyError, ValueError, TypeError):
         seconds = None
-    codec = next((st.get("codec_name") for st in info.get("streams", []) if st.get("codec_type") == "video"), None)
-    return seconds, codec
+    st = next((x for x in info.get("streams", []) if x.get("codec_type") == "video"), {})
+    rotation = any(int(float(d.get("rotation") or 0)) % 360 for d in st.get("side_data_list", []) or []) \
+        or int(float((st.get("tags") or {}).get("rotate") or 0)) % 360 != 0
+    return seconds, {"codec": st.get("codec_name"), "pix_fmt": st.get("pix_fmt"),
+                     "width": st.get("width") or 0, "height": st.get("height") or 0, "rotated": rotation}
 
 
 async def probe_seconds(path: Path) -> float | None:
@@ -91,18 +98,23 @@ async def normalise_video(data: bytes) -> tuple[bytes, str, float | None]:
     demuxer = "mov" if mime == "video/mp4" else "matroska"
     common = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
               "-protocol_whitelist", "file", "-f", demuxer]
+    out_opts = ["-map_metadata", "-1"]   # no creation time or device tags
     with tempfile.TemporaryDirectory(prefix="bridge-") as tmp:
         src = Path(tmp) / "in.bin"
         dst = Path(tmp) / "out.mp4"
         src.write_bytes(data)
-        _, codec = await probe(src, demuxer)
+        _, v = await probe(src, demuxer)
         rc = 1
-        if mime == "video/mp4" and codec == "h264":
+        # Copy only plain browser-style H.264 (8-bit 4:2:0, up to 1080p, no rotation flag);
+        # anything unusual is re-encoded so Sign-Speak always gets a conventional file.
+        plain = (v.get("codec") == "h264" and v.get("pix_fmt") in ("yuv420p", "yuvj420p")
+                 and 0 < max(v.get("width", 0), v.get("height", 0)) <= 1920 and not v.get("rotated"))
+        if mime == "video/mp4" and plain:
             # Chrome, Edge and Safari already record H.264 MP4. Copy the video as it is and only
             # drop the audio: no re-encode, so this takes a fraction of a second even on a tiny
             # hosting CPU (re-encoding a 10 s clip there took about a minute).
             rc, _, err = await _run(*common, "-i", str(src), "-map", "0:v:0", "-an", "-c:v", "copy",
-                                    "-movflags", "+faststart", str(dst))
+                                    *out_opts, "-movflags", "+faststart", str(dst))
             if rc != 0:
                 log.info("remux failed, re-encoding instead (%s)", err.decode(errors="replace")[-200:])
         if rc != 0:
@@ -110,7 +122,7 @@ async def normalise_video(data: bytes) -> tuple[bytes, str, float | None]:
             # 854 px wide (480p) is plenty for sign recognition and keeps the encode quick.
             rc, _, err = await _run(
                 *common, "-i", str(src), "-an", "-vf", "scale='min(854,iw)':-2,fps=30", "-c:v", "libx264",
-                "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(dst),
+                "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", *out_opts, "-movflags", "+faststart", str(dst),
             )
         if rc != 0 or not dst.exists():
             log.warning("ffmpeg failed (%s)", err.decode(errors="replace")[-300:])

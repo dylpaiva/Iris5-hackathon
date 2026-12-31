@@ -44,3 +44,15 @@ async def test_webm_is_reencoded_small(tmp_path):
 async def test_other_files_are_refused():
     with pytest.raises(UnsupportedVideo):
         await normalise_video(b"#EXTM3U\n#EXT-X-VERSION:3\n")
+
+
+async def test_unusual_h264_is_reencoded(tmp_path):
+    out = tmp_path / "in.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30",
+                    "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv444p", str(out)], check=True)
+    video, _, _ = await normalise_video(out.read_bytes())
+    p = tmp_path / "o.mp4"
+    p.write_bytes(video)
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=pix_fmt,width", "-of", "json", str(p)],
+                                     capture_output=True, check=True).stdout)
+    assert info["streams"][0] == {"pix_fmt": "yuv420p", "width": 854}
